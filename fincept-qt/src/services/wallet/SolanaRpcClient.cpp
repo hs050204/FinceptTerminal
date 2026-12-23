@@ -358,30 +358,10 @@ void SolanaRpcClient::get_latest_blockhash(LatestBlockhashCallback callback) {
 }
 
 void SolanaRpcClient::send_transaction(const QString& tx_base64, std::function<void(Result<QString>)> callback) {
-    // Solana's sendTransaction takes the encoded tx as a positional arg, with
-    // an options object as the second positional arg (encoding="base64",
-    // skipPreflight=false, preflightCommitment="confirmed").
-    QJsonObject opts;
-    opts[QStringLiteral("encoding")] = QStringLiteral("base64");
-    opts[QStringLiteral("skipPreflight")] = false;
-    opts[QStringLiteral("preflightCommitment")] = QStringLiteral("confirmed");
-    opts[QStringLiteral("maxRetries")] = 3;
-
-    QJsonObject params;
-    params[QStringLiteral("__array")] = QJsonArray{tx_base64, opts};
-
-    post_rpc(QStringLiteral("sendTransaction"), params, [cb = std::move(callback)](Result<QJsonObject> r) {
-        if (r.is_err()) {
-            cb(Result<QString>::err(r.error()));
-            return;
-        }
-        const auto result = r.value().value(QStringLiteral("result"));
-        if (!result.isString()) {
-            cb(Result<QString>::err("missing signature"));
-            return;
-        }
-        cb(Result<QString>::ok(result.toString()));
-    });
+    Q_UNUSED(tx_base64);
+    if (callback)
+        callback(Result<QString>::err(
+            "paper_only_policy: on-chain transaction broadcasting is disabled in this build"));
 }
 
 void SolanaRpcClient::get_signature_statuses(const QStringList& signatures, SignatureStatusesCallback callback) {
