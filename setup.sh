@@ -28,7 +28,7 @@ info() { echo -e "  ${YELLOW}$1${NC}"; }
 
 echo ""
 echo "================================================"
-echo "  Fincept Terminal v4.0.1 — Setup"
+echo "  Fincept Terminal Research Fork v4.5.3 — Setup"
 echo "  Pinned: Qt ${QT_VERSION} | CMake ${CMAKE_MIN}+ | Python ${PYTHON_MIN}+"
 [ "$CI_MODE" = true ] && echo "  (CI mode — skipping interactive steps)"
 echo "================================================"
@@ -217,7 +217,7 @@ if [ "$PLATFORM" = "macos" ]; then
     fi
 fi
 
-cmake --preset "$PRESET" -DCMAKE_PREFIX_PATH="$QT_PREFIX" $EXTRA_ARGS \
+cmake --preset "$PRESET" -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DFINCEPT_EDITION_ID=research $EXTRA_ARGS \
     || fail "CMake configure failed. See error above."
 ok
 
