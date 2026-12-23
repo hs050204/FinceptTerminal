@@ -471,8 +471,9 @@ void ResearchWorkspaceScreen::open_company() {
             company_fetch_button_->setEnabled(true);
             company_fetch_button_->setText(tr("REFRESH SNAPSHOT"));
 
-            const QString display_name = snapshot.name.isEmpty() ? snapshot.symbol : snapshot.name;
-            company_snapshot_name_->setText(display_name + QStringLiteral("  ·  ") + snapshot.symbol);
+            const QString result_symbol = snapshot.symbol.isEmpty() ? company_requested_symbol_ : snapshot.symbol;
+            const QString display_name = snapshot.name.isEmpty() ? result_symbol : snapshot.name;
+            company_snapshot_name_->setText(display_name + QStringLiteral("  ·  ") + result_symbol);
             company_snapshot_caption_->setText(snapshot.caption());
 
             static const char* const kFields[] = {
@@ -493,6 +494,12 @@ void ResearchWorkspaceScreen::open_company() {
                     const bool statements = i >= 3;
                     const QString currency = statements ? snapshot.financial_currency : snapshot.currency;
                     value = research_amount(snapshot.value(field), currency, !price);
+                    const QString source = snapshot.field_source.value(QString::fromLatin1(field));
+                    company_metric_values_.at(i)->setToolTip(
+                        source.isEmpty() ? tr("Provider did not identify the field source.")
+                                         : tr("Field source: %1").arg(source));
+                } else {
+                    company_metric_values_.at(i)->setToolTip(tr("No value returned by configured sources."));
                 }
                 company_metric_values_.at(i)->setText(value);
             }
