@@ -100,6 +100,10 @@ elif [ "$PLATFORM" = "macos" ]; then
     fi
     command -v brew &>/dev/null || fail "Homebrew is not on PATH. Open a new Terminal window and rerun ./setup.sh."
     brew install cmake ninja python@3.11 openssl@3 yt-dlp expat
+    # Prefer the pinned Homebrew Python 3.11 over any active Conda environment
+    # or the system Python when creating the aqt virtual environment and configuring CMake.
+    PY311_PREFIX="$(brew --prefix python@3.11)"
+    export PATH="$PY311_PREFIX/bin:$PY311_PREFIX/libexec/bin:$PATH"
 
     # ── Self-heal brewed Python's pyexpat on macOS 26+ ──────────────────────
     # On macOS Tahoe (Darwin 25+), the Homebrew python@3.11 / python@3.14
