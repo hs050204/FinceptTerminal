@@ -6,6 +6,24 @@ Build a native macOS research workstation on top of Fincept Terminal. Keep Fince
 
 The fork is not a promise that every data feed is free, global, real-time or available without credentials. Source coverage, delays, usage limits and licences must be visible in the product.
 
+## Implemented: Research Workspace v1
+
+The first visible workspace is now implemented on `work/research-intelligence`:
+
+- A Research Workspace landing screen is registered in the native screen router and exposed in Navigate, Float Panel and Quick Switch.
+- Fresh, unrestored windows open on Research Workspace instead of the generic dashboard.
+- Company/ticker lookup hands the symbol to the existing Equity Research screen through the app's symbol-link mechanism.
+- Country/region lookup opens Geopolitics with its country filter prefilled. It does not click APPLY FILTERS or initiate a provider request.
+- Module cards open the existing Equity Research, Economics, Geopolitics, Maritime, News, Relationship Map, Markets and Data Sources screens.
+- Research starters populate a natural-language question. DRAFT IN AI CHAT opens AI Chat with a new prompt draft; the user must press SEND.
+- The interface labels local-paper-only execution and reminds users that provider coverage, freshness, licensing and cost vary.
+
+This is an integration shell over existing modules. It is not yet the unified dossier/event platform described in Phases 3 and 4. In particular, company-to-geopolitical exposure joins, a consolidated event timeline, maritime-to-company joins, saved research monitors and source-level provenance/freshness panels remain unimplemented. The connector inventory has not yet been audited or tested source by source.
+
+### Verification status
+
+The preceding macOS build compiled and launched on Apple Silicon after the code-signing fix. The Research Workspace commits were made after that build and still require a fresh native compile and runtime check. No claim is made that the new screen has compiled successfully yet.
+
 ## Starting point
 
 Fincept already has substantial relevant infrastructure:
