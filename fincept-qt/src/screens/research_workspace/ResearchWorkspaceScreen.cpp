@@ -4,6 +4,7 @@
 #include "core/events/EventBus.h"
 #include "core/logging/Logger.h"
 #include "services/company_snapshot/CompanySnapshotService.h"
+#include "services/economics/EconomicsService.h"
 #include "services/geopolitics/GeopoliticsService.h"
 #include "services/news/NewsMonitorService.h"
 #include "services/news/NewsService.h"
@@ -1358,6 +1359,253 @@ void ResearchWorkspaceScreen::open_company_research() {
         QVariantMap{{QStringLiteral("screen_id"), QStringLiteral("equity_research")},
                     {QStringLiteral("symbol"), symbol},
                     {QStringLiteral("asset_class"), QStringLiteral("equity")}});
+}
+
+void ResearchWorkspaceScreen::clear_country_public_data() {
+    active_public_data_context_.clear();
+    country_list_request_id_.clear();
+    worldbank_macro_request_id_.clear();
+    comtrade_exports_request_id_.clear();
+    comtrade_imports_request_id_.clear();
+    if (dossier_sources_tabs_)
+        dossier_sources_tabs_->hide();
+    if (dossier_macro_table_)
+        dossier_macro_table_->setRowCount(0);
+    if (dossier_trade_table_)
+        dossier_trade_table_->setRowCount(0);
+    if (dossier_hdx_table_)
+        dossier_hdx_table_->setRowCount(0);
+    if (dossier_macro_status_)
+        dossier_macro_status_->clear();
+    if (dossier_trade_status_)
+        dossier_trade_status_->clear();
+    if (dossier_hdx_status_)
+        dossier_hdx_status_->clear();
+}
+
+void ResearchWorkspaceScreen::fetch_country_public_data() {
+    if (!active_entity_is_country_ || active_entity_.trimmed().isEmpty() || !dossier_public_data_button_)
+        return;
+
+    active_public_data_context_ = QStringLiteral("country_data_%1").arg(++country_data_run_serial_);
+    country_list_request_id_ = active_public_data_context_ + QStringLiteral("_countries");
+    worldbank_macro_request_id_.clear();
+    comtrade_exports_request_id_.clear();
+    comtrade_imports_request_id_.clear();
+
+    dossier_public_data_button_->setEnabled(false);
+    dossier_public_data_button_->setText(tr("RESOLVING COUNTRY…"));
+    dossier_sources_tabs_->setCurrentWidget(dossier_macro_tab_);
+    dossier_sources_tabs_->show();
+
+    dossier_macro_table_->setRowCount(0);
+    dossier_trade_table_->setRowCount(0);
+    dossier_macro_status_->setText(tr("Resolving %1 against the World Bank country catalogue…").arg(active_entity_));
+    dossier_trade_status_->setText(tr("Trade data will load after a country code is resolved."));
+    dossier_hdx_status_->setText(tr("HDX catalogue data has not been requested."));
+
+    // A name-to-ISO lookup is explicit and uses the public World Bank country list.
+    // The following snapshot/trade calls are made only after a defensible code match.
+    services::EconomicsService::instance().execute(
+        QStringLiteral("research_workspace"), QStringLiteral("worldbank_data.py"),
+        QStringLiteral("countries"), {}, country_list_request_id_);
+}
+
+void ResearchWorkspaceScreen::on_economics_result(
+    const QString& request_id, const services::EconomicsResult& result) {
+    if (result.source_id != QLatin1String("research_workspace") || active_public_data_context_.isEmpty())
+        return;
+
+    const auto error_text = [&result]() {
+        if (!result.error.trimmed().isEmpty())
+            return result.error;
+        const QString script_error = result.data.value(QStringLiteral("error")).toString();
+        return script_error.isEmpty() ? QObject::tr("The source returned no usable data.") : script_error;
+    };
+
+    if (request_id == country_list_request_id_) {
+        if (!result.success) {
+            dossier_macro_status_->setText(tr("World Bank country lookup failed: %1").arg(error_text()));
+            dossier_public_data_button_->setEnabled(true);
+            dossier_public_data_button_->setText(tr("RETRY MACRO + TRADE"));
+            return;
+        }
+
+        const QJsonArray countries = result.data.value(QStringLiteral("data")).toArray();
+        auto country_key = [](QString value) {
+            value = value.toCaseFolded();
+            value.remove(QRegularExpression(QStringLiteral("[^a-z0-9]")));
+            return value;
+        };
+
+        QString wanted = country_key(active_entity_);
+        static const QHash<QString, QString> aliases = {
+            {QStringLiteral("us"), QStringLiteral("unitedstates")},
+            {QStringLiteral("usa"), QStringLiteral("unitedstates")},
+            {QStringLiteral("uk"), QStringLiteral("unitedkingdom")},
+            {QStringLiteral("gb"), QStringLiteral("unitedkingdom")},
+            {QStringLiteral("uae"), QStringLiteral("unitedarabemirates")},
+            {QStringLiteral("russia"), QStringLiteral("russianfederation")},
+            {QStringLiteral("southkorea"), QStringLiteral("korearep")},
+            {QStringLiteral("koreasouth"), QStringLiteral("korearep")},
+            {QStringLiteral("vietnam"), QStringLiteral("vietnam")},
+            {QStringLiteral("iran"), QStringLiteral("iranislamicrep")},
+            {QStringLiteral("syria"), QStringLiteral("syrianarabrepublic")},
+            {QStringLiteral("laos"), QStringLiteral("laopdr")}
+        };
+        wanted = aliases.value(wanted, wanted);
+
+        QString iso2;
+        QString iso3;
+        QString matched_name;
+        for (const auto& value : countries) {
+            const QJsonObject country = value.toObject();
+            const QString name = country.value(QStringLiteral("name")).toString();
+            const QString code2 = country.value(QStringLiteral("iso2Code")).toString();
+            const QString code3 = country.value(QStringLiteral("id")).toString();
+            const QString code2_key = country_key(code2);
+            const QString code3_key = country_key(code3);
+            if (country_key(name) == wanted || (!wanted.isEmpty() && wanted == code2_key) ||
+                (!wanted.isEmpty() && wanted == code3_key)) {
+                iso2 = code2;
+                iso3 = code3;
+                matched_name = name;
+                break;
+            }
+        }
+
+        if (iso2.isEmpty()) {
+            dossier_macro_status_->setText(
+                tr("Could not match “%1” to a World Bank country. Use the official World Bank country name or a two/three-letter country code.")
+                    .arg(active_entity_));
+            dossier_public_data_button_->setEnabled(true);
+            dossier_public_data_button_->setText(tr("RETRY MACRO + TRADE"));
+            dossier_sources_tabs_->setCurrentWidget(dossier_macro_tab_);
+            return;
+        }
+
+        dossier_public_data_button_->setEnabled(true);
+        dossier_public_data_button_->setText(tr("REFRESH MACRO + TRADE"));
+        dossier_macro_status_->setText(tr("Loading World Bank indicators for %1…").arg(matched_name));
+        dossier_trade_status_->setText(tr("Loading UN Comtrade partner flows for %1…").arg(matched_name));
+
+        worldbank_macro_request_id_ = active_public_data_context_ + QStringLiteral("_worldbank");
+        services::EconomicsService::instance().execute(
+            QStringLiteral("research_workspace"), QStringLiteral("worldbank_data.py"),
+            QStringLiteral("economic_snapshot"), {iso2}, worldbank_macro_request_id_);
+
+        const int trade_year = QDate::currentDate().year() - 2;
+        if (iso3.isEmpty()) {
+            dossier_trade_status_->setText(tr("World Bank did not provide an ISO-3 code; the UN Comtrade query was skipped."));
+            return;
+        }
+
+        comtrade_exports_request_id_ = active_public_data_context_ + QStringLiteral("_comtrade_exports");
+        comtrade_imports_request_id_ = active_public_data_context_ + QStringLiteral("_comtrade_imports");
+        services::EconomicsService::instance().execute(
+            QStringLiteral("research_workspace"), QStringLiteral("un_comtrade_data.py"),
+            QStringLiteral("top_partners"), {iso3, QString::number(trade_year), QStringLiteral("X")},
+            comtrade_exports_request_id_);
+        services::EconomicsService::instance().execute(
+            QStringLiteral("research_workspace"), QStringLiteral("un_comtrade_data.py"),
+            QStringLiteral("top_partners"), {iso3, QString::number(trade_year), QStringLiteral("M")},
+            comtrade_imports_request_id_);
+        return;
+    }
+
+    if (request_id == worldbank_macro_request_id_) {
+        if (!result.success || !result.data.value(QStringLiteral("error")).isNull() &&
+                                   !result.data.value(QStringLiteral("error")).toString().isEmpty()) {
+            dossier_macro_status_->setText(tr("World Bank snapshot unavailable: %1").arg(error_text()));
+            return;
+        }
+
+        const QJsonObject data = result.data.value(QStringLiteral("data")).toObject();
+        dossier_macro_table_->setRowCount(0);
+        for (auto it = data.constBegin(); it != data.constEnd(); ++it) {
+            const QJsonObject item = it.value().toObject();
+            const QJsonValue raw_value = item.value(QStringLiteral("value"));
+            if (raw_value.isNull() || raw_value.isUndefined())
+                continue;
+            QString shown_value;
+            if (raw_value.isDouble())
+                shown_value = QLocale().toString(raw_value.toDouble(), 'f', 2);
+            else
+                shown_value = raw_value.toString();
+            const QString unit = item.value(QStringLiteral("unit")).toString();
+            if (!unit.isEmpty())
+                shown_value += QStringLiteral(" ") + unit;
+
+            const int row = dossier_macro_table_->rowCount();
+            dossier_macro_table_->insertRow(row);
+            dossier_macro_table_->setItem(row, 0, new QTableWidgetItem(
+                item.value(QStringLiteral("name")).toString(it.key())));
+            dossier_macro_table_->setItem(row, 1, new QTableWidgetItem(shown_value));
+            dossier_macro_table_->setItem(row, 2, new QTableWidgetItem(
+                item.value(QStringLiteral("date")).toString(tr("Undated"))));
+        }
+
+        const QString last_updated = result.data.value(QStringLiteral("metadata")).toObject()
+                                         .value(QStringLiteral("last_updated")).toString();
+        QString status = dossier_macro_table_->rowCount() == 0
+                             ? tr("No recent indicator values were returned by World Bank.")
+                             : tr("%1 World Bank indicators returned. Each row keeps its own observation year.")
+                                   .arg(dossier_macro_table_->rowCount());
+        if (!last_updated.isEmpty())
+            status += tr(" Retrieved: %1.").arg(last_updated);
+        if (result.from_cache)
+            status += tr(" Cached response.");
+        dossier_macro_status_->setText(status);
+        dossier_macro_table_->resizeRowsToContents();
+        return;
+    }
+
+    if (request_id == comtrade_exports_request_id_ || request_id == comtrade_imports_request_id_) {
+        const QString flow = request_id == comtrade_exports_request_id_ ? tr("Exports") : tr("Imports");
+        if (!result.success || !result.data.value(QStringLiteral("success")).toBool()) {
+            const QString error = result.data.value(QStringLiteral("error")).toString();
+            dossier_trade_status_->setText(tr("%1 query unavailable: %2")
+                                                .arg(flow, error.isEmpty() ? error_text() : error));
+            return;
+        }
+
+        QJsonArray rows = result.data.value(QStringLiteral("data")).toArray();
+        QVector<QJsonObject> records;
+        records.reserve(rows.size());
+        for (const auto& value : rows)
+            records.append(value.toObject());
+        std::stable_sort(records.begin(), records.end(), [](const QJsonObject& a, const QJsonObject& b) {
+            return a.value(QStringLiteral("primaryValue")).toDouble() >
+                   b.value(QStringLiteral("primaryValue")).toDouble();
+        });
+
+        for (int i = 0; i < std::min(20, static_cast<int>(records.size())); ++i) {
+            const QJsonObject record = records.at(i);
+            const int row = dossier_trade_table_->rowCount();
+            dossier_trade_table_->insertRow(row);
+            dossier_trade_table_->setItem(row, 0, new QTableWidgetItem(
+                record.value(QStringLiteral("flowDesc")).toString(flow)));
+            dossier_trade_table_->setItem(row, 1, new QTableWidgetItem(
+                record.value(QStringLiteral("partnerDesc")).toString(
+                    record.value(QStringLiteral("partnerCode")).toVariant().toString())));
+            dossier_trade_table_->setItem(row, 2, new QTableWidgetItem(
+                research_amount(record.value(QStringLiteral("primaryValue")).toDouble(),
+                                QStringLiteral("USD"), true)));
+            dossier_trade_table_->setItem(row, 3, new QTableWidgetItem(
+                record.value(QStringLiteral("period")).toString()));
+        }
+
+        const QString year = result.data.value(QStringLiteral("year")).toString();
+        const QString note = records.isEmpty()
+                                 ? tr("%1: no trade records returned for this period.").arg(flow)
+                                 : tr("%1: %2 partner records returned for %3; showing the largest 20 by reported trade value.")
+                                       .arg(flow).arg(records.size()).arg(year);
+        const QString cap = tr("UN Comtrade unauthenticated preview is capped at 500 records per call; this is not a complete exposure model.");
+        dossier_trade_status_->setText(note + QStringLiteral(" ") + cap +
+                                        (result.from_cache ? tr(" Cached response.") : QString()));
+        dossier_trade_table_->resizeRowsToContents();
+        dossier_sources_tabs_->setCurrentWidget(dossier_trade_tab_);
+    }
 }
 
 void ResearchWorkspaceScreen::open_country() {
