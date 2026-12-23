@@ -598,72 +598,16 @@ McpService::ToolTarget McpService::resolve_tool_target(const QString& name, cons
 }
 
 ToolResult McpService::execute_tool(const QString& server_id, const QString& tool_name, const QJsonObject& args) {
-    // Route to internal provider
     if (server_id == INTERNAL_SERVER_ID)
         return McpProvider::instance().call_tool(tool_name, args);
 
-    // This build cannot certify arbitrary third-party MCP tools as read-only.
-    // Deny external dispatch centrally so AI chat, agents and other in-process
-    // callers cannot bypass the paper-only restrictions through a custom server.
+    // Third-party MCP tools do not expose dependable read/write side-effect
+    // metadata. Fail closed so no in-process caller (AI chat, an agent or an
+    // external MCP client routed through this service) can bypass paper-only.
+    Q_UNUSED(tool_name);
+    Q_UNUSED(args);
     return ToolResult::fail(
         "paper_only_policy: external MCP execution is disabled in this build");
-
-    // Unreachable legacy external dispatch retained for reference during the
-    // initial fork hardening pass; remove it in the follow-up cleanup.
-    // Route to external server — through the same Phase 6.3 auth/destructive
-    // gate internal tools get inside call_tool_async (previously this path
-    // bypassed it entirely). The MCP wire carries no auth/destructiveness
-    // metadata, so external tools are gated destructive-by-default: the
-    // installed checker must approve them exactly like a destructive internal
-    // tool (agent-originated calls are denied unless the agent opts in).
-    // `destructive_declared=false`: the `true` above is OUR conservative
-    // assumption, not something the external tool declared. Marking it as
-    // undeclared keeps these on the checker-only path instead of the
-    // fail-closed capability gate, so a user who configured a Notion/Postgres
-    // server in the MCP Servers tab does not have to also flip the destructive
-    // switch. Agent-originated calls are still denied by the checker unless the
-    // agent opted in with the destructive token.
-    if (auto denied = McpProvider::instance().check_authorization(server_id + "__" + tool_name, AuthLevel::None,
-                                                                  /*is_destructive=*/true,
-                                                                  /*destructive_declared=*/false))
-        return *denied;
-
-    auto result = McpManager::instance().call_external_tool(server_id, tool_name, args);
-    if (result.is_err()) {
-        LOG_WARN(TAG, logf("External tool call failed", {{"server", server_id},
-                                                         {"tool", tool_name},
-                                                         {"error", QString::fromStdString(result.error()).left(200)}}));
-        return ToolResult::fail(QString::fromStdString(result.error()));
-    }
-
-    const QJsonObject& data = result.value();
-
-    bool is_error = data["isError"].toBool(false);
-    QJsonArray content = data["content"].toArray();
-
-    QString text;
-    for (const auto& item : content) {
-        QJsonObject obj = item.toObject();
-        if (obj["type"].toString() == "text")
-            text += obj["text"].toString();
-    }
-
-    if (is_error)
-        return ToolResult::fail(text.isEmpty() ? "External tool error" : text);
-
-    // Try to parse text as JSON data
-    // Parsed payloads go in `data` ONLY. Passing the raw text as `message` as well put every
-    // JSON result in the transcript twice, and each later round re-bills both copies (§M3);
-    // consumers (workflow MCP node, the tool loop) read `data` first.
-    QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8());
-    if (!doc.isNull()) {
-        if (doc.isObject())
-            return ToolResult::ok_data(doc.object());
-        if (doc.isArray())
-            return ToolResult::ok_data(doc.array());
-    }
-
-    return ToolResult::ok(text);
 }
 
 ToolResult McpService::execute_openai_function(const QString& function_name, const QJsonObject& args) {
