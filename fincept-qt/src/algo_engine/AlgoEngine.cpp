@@ -177,14 +177,27 @@ AlgoEngine::~AlgoEngine() {
 
 void AlgoEngine::start_deployment(const services::algo::AlgoDeployment& deployment,
                                   const services::algo::AlgoStrategy& strategy) {
-    QMutexLocker lock(&mutex_);
-    if (runners_.contains(deployment.id)) {
-        lock.unlock(); // never emit under the (non-recursive) lock — a direct slot would deadlock
-        emit error_occurred(deployment.id, QStringLiteral("Deployment already running"));
+    // Never recover or start a deployment that was persisted as live by another
+    // build. Mark it stopped so a subsequent launch cannot retry it silently.
+    if (deployment.mode.compare(QStringLiteral("live"), Qt::CaseInsensitive) == 0) {
+        const QString refusal = QStringLiteral("Paper-only policy: live algo deployments are disabled.");
+        mark_stopped_in_db(deployment.id, refusal);
+        emit error_occurred(deployment.id, refusal);
         return;
     }
 
-    auto* runner = new DeploymentRunner(deployment, strategy);
+    services::algo::AlgoDeployment paper_deployment = deployment;
+    paper_deployment.mode = QStringLiteral("paper");
+    paper_deployment.backend = QStringLiteral("paper");
+
+    QMutexLocker lock(&mutex_);
+    if (runners_.contains(paper_deployment.id)) {
+        lock.unlock(); // never emit under the (non-recursive) lock — a direct slot would deadlock
+        emit error_occurred(paper_deployment.id, QStringLiteral("Deployment already running"));
+        return;
+    }
+
+    auto* runner = new DeploymentRunner(paper_deployment, strategy);
     runner->set_fno_bridge(fno_bridge_);
     runner->moveToThread(&engine_thread_);
 
@@ -226,13 +239,13 @@ void AlgoEngine::start_deployment(const services::algo::AlgoDeployment& deployme
 
     // Persist the row BEFORE the runner's queued start() (which UPDATEs status) and
     // before the UI refreshes the Dashboard — both read/expect this row to exist.
-    persist_deployment(deployment);
+    persist_deployment(paper_deployment);
 
     QMetaObject::invokeMethod(runner, &DeploymentRunner::start, Qt::QueuedConnection);
-    emit deployment_started(deployment.id);
-    LOG_INFO(
-        "AlgoEngine",
-        QString("Started deployment %1 for strategy '%2' on %3").arg(deployment.id, strategy.name, deployment.symbol));
+    emit deployment_started(paper_deployment.id);
+    LOG_INFO("AlgoEngine",
+             QString("Started PAPER deployment %1 for strategy '%2' on %3")
+                 .arg(paper_deployment.id, strategy.name, paper_deployment.symbol));
 }
 
 AlgoStopResult AlgoEngine::stop_deployment(const QString& deployment_id) {
@@ -532,7 +545,38 @@ void AlgoEngine::execute_order(const AlgoOrderSignal& signal) {
             return;
         }
     }
-    // Multi-leg F&O basket → dedicated path (paper portfolio / live broker basket).
+    // Defense-in-depth: even a forged, restored or future live signal must not
+    // enter either the single-order broker path or the multi-leg broker-basket path.
+    if (signal.mode.compare(QStringLiteral("live"), Qt::CaseInsensitive) == 0) {
+        const QString refusal = QStringLiteral("Paper-only policy: live algo orders are disabled.");
+        QPointer<DeploymentRunner> runner;
+        {
+            QMutexLocker lock(&mutex_);
+            runner = runners_.value(signal.deployment_id, nullptr);
+        }
+        if (runner) {
+            const int leg_count = signal.legs.size();
+            QMetaObject::invokeMethod(
+                runner.data(),
+                [runner, leg_count, refusal]() {
+                    if (!runner)
+                        return;
+                    if (leg_count > 0) {
+                        for (int i = 0; i < leg_count; ++i)
+                            runner->on_leg_rejected(i, refusal);
+                    } else {
+                        runner->on_order_rejected(QString(), refusal);
+                    }
+                },
+                Qt::QueuedConnection);
+        }
+        LOG_AUDIT("Orders", "Live algo order rejected",
+                  {{"deployment", signal.deployment_id}, {"mode", signal.mode}, {"reason", refusal}});
+        emit error_occurred(signal.deployment_id, refusal);
+        return;
+    }
+
+    // Multi-leg F&O basket → dedicated local paper portfolio path.
     if (!signal.legs.isEmpty()) {
         execute_basket(signal);
         return;
