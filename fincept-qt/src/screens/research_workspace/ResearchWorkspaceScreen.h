@@ -17,6 +17,7 @@ class QLineEdit;
 class QPushButton;
 class QPlainTextEdit;
 class QTableWidget;
+class QTabWidget;
 class QTimer;
 class QVBoxLayout;
 
