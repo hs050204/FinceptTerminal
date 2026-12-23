@@ -45,7 +45,6 @@ class NewCompetitionWizard : public QDialog {
     QString current_provider() const;
     void update_nav();
     void on_next_or_create();
-    bool engage_live_gates(); // signer + geofence + LiveModeGateDialog
 
     QStackedWidget* steps_ = nullptr;
     QListWidget* provider_list_ = nullptr;
