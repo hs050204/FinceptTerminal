@@ -102,7 +102,10 @@ void HyperliquidClient::info(const QJsonObject& body, JsonCallback cb) {
 }
 
 void HyperliquidClient::exchange(const QJsonObject& signed_envelope, JsonCallback cb) {
-    post_json(rest_base() + QStringLiteral("/exchange"), signed_envelope, std::move(cb));
+    Q_UNUSED(signed_envelope);
+    if (cb)
+        cb(Result<QJsonDocument>::err(
+            "paper_only_policy: signed Hyperliquid exchange actions are disabled in this build"));
 }
 
 void HyperliquidClient::connect_ws() {
