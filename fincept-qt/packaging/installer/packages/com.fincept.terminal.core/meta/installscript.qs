@@ -9,20 +9,20 @@
 // src/core/config/EditionIdentity.h):
 //   All     : the data root (with the bundled scripts' script-data/ and cache/scripts/),
 //             plus $FINCEPT_DATA_DIR when it holds Fincept data
-//             ~/.claude/projects/*com-fincept-terminal-community-agent-workspace*  (coding-agent runs)
-//   Windows : %LOCALAPPDATA%\com.fincept.terminal.community\
-//             %LOCALAPPDATA%\FinceptCommunity\FinceptTerminalCommunity, %APPDATA%\FinceptCommunity\FinceptTerminalCommunity
+//             ~/.claude/projects/*com-fincept-terminal-research-agent-workspace*  (coding-agent runs)
+//   Windows : %LOCALAPPDATA%\com.fincept.terminal.research\
+//             %LOCALAPPDATA%\FinceptResearch\FinceptTerminalResearch, %APPDATA%\FinceptResearch\FinceptTerminalResearch
 //             %LOCALAPPDATA%\fincept-dev
-//             HKCU\Software\FinceptCommunity\FinceptTerminalCommunity (QSettings; the parent only when empty)
-//             %TEMP%\fincept-community-boot.log
-//   macOS   : ~/Library/Application Support/{com.fincept.terminal.community, FinceptCommunity/FinceptTerminalCommunity, fincept-dev}
-//             ~/Library/Preferences/com.finceptcommunity.FinceptTerminalCommunity.plist (+ bundle-id domain)
-//             ~/Library/Caches, Saved Application State, HTTPStorages entries of com.fincept.terminal.community
-//             $TMPDIR and /tmp: fincept-community-boot.log
-//   Linux   : ~/.local/share/{com.fincept.terminal.community, FinceptCommunity/FinceptTerminalCommunity, fincept-dev}
-//             ~/.config/FinceptCommunity/FinceptTerminalCommunity.conf, ~/.cache/FinceptCommunity/FinceptTerminalCommunity
-//             /tmp and $TMPDIR: fincept-community-boot.log
-//             ~/.local/share/applications/fincept-terminal-community.desktop
+//             HKCU\Software\FinceptResearch\FinceptTerminalResearch (QSettings; the parent only when empty)
+//             %TEMP%\fincept-research-boot.log
+//   macOS   : ~/Library/Application Support/{com.fincept.terminal.research, FinceptResearch/FinceptTerminalResearch, fincept-dev}
+//             ~/Library/Preferences/com.finceptresearch.FinceptTerminalResearch.plist (+ bundle-id domain)
+//             ~/Library/Caches, Saved Application State, HTTPStorages entries of com.fincept.terminal.research
+//             $TMPDIR and /tmp: fincept-research-boot.log
+//   Linux   : ~/.local/share/{com.fincept.terminal.research, FinceptResearch/FinceptTerminalResearch, fincept-dev}
+//             ~/.config/FinceptResearch/FinceptTerminalResearch.conf, ~/.cache/FinceptResearch/FinceptTerminalResearch
+//             /tmp and $TMPDIR: fincept-research-boot.log
+//             ~/.local/share/applications/fincept-terminal-research.desktop
 //
 // NEVER removed: the names released versions shared with the separate private
 // build of Fincept Terminal — %LOCALAPPDATA%\com.fincept.terminal (and the macOS /
@@ -98,10 +98,10 @@ function Component()
 // Shortcut names carry the edition: the private build's installer creates
 // "Fincept Terminal.lnk" in the Start Menu and on the desktop, and either
 // installer would overwrite (and its uninstaller delete) the other's link.
-// @StartMenuDir@ is "Fincept Terminal Community"
+// @StartMenuDir@ is "Fincept Terminal Research"
 // (CPACK_IFW_PACKAGE_START_MENU_DIRECTORY).
-var finceptShortcutLinks = ["@StartMenuDir@/Fincept Terminal Community.lnk",
-                            "@DesktopDir@/Fincept Terminal Community.lnk"];
+var finceptShortcutLinks = ["@StartMenuDir@/Fincept Terminal Research.lnk",
+                            "@DesktopDir@/Fincept Terminal Research.lnk"];
 
 function finceptShortcutArgs(targetDir, link)
 {
@@ -141,16 +141,16 @@ Component.prototype.createOperations = function()
         // Desktop id and WM class of this edition (the private build's installer
         // writes fincept-terminal.desktop with StartupWMClass=FinceptTerminal).
         component.addOperation("CreateDesktopEntry",
-            "@HomeDir@/.local/share/applications/fincept-terminal-community.desktop",
+            "@HomeDir@/.local/share/applications/fincept-terminal-research.desktop",
             "Version=1.0\n" +
             "Type=Application\n" +
             "Name=Fincept Terminal\n" +
             "GenericName=Financial Intelligence Terminal\n" +
             "Comment=Professional financial data terminal with AI analytics\n" +
             "Exec=" + targetDir + "/bin/FinceptTerminal %U\n" +
-            "Icon=" + targetDir + "/share/icons/hicolor/256x256/apps/fincept-terminal-community.png\n" +
+            "Icon=" + targetDir + "/share/icons/hicolor/256x256/apps/fincept-terminal-research.png\n" +
             "Terminal=false\n" +
-            "StartupWMClass=FinceptTerminalCommunity\n" +
+            "StartupWMClass=FinceptTerminalResearch\n" +
             "StartupNotify=true\n" +
             "Categories=Finance;Office;Science;\n" +
             "Keywords=finance;trading;stocks;crypto;portfolio;AI;analytics;markets;\n"
@@ -295,7 +295,7 @@ function finceptRecreateShortcuts(target)
     var dir = target.replace(/\\/g, "/");
     for (var i = 0; i < finceptShortcutLinks.length; ++i) {
         var link = installer.value(finceptShortcutLinks[i].indexOf("@DesktopDir@") === 0 ? "DesktopDir" : "StartMenuDir") +
-                   "/Fincept Terminal Community.lnk";
+                   "/Fincept Terminal Research.lnk";
         if (installer.fileExists(link))
             continue;
         var ok = installer.performOperation("CreateShortcut", finceptShortcutArgs(dir, finceptShortcutLinks[i]));
@@ -641,25 +641,25 @@ function cleanUserDataWindows()
     // private build and are left alone.
 
     // 1. Main data root (all profiles) and a FINCEPT_DATA_DIR override
-    removeDirWindows(localAppData + "/com.fincept.terminal.community");
+    removeDirWindows(localAppData + "/com.fincept.terminal.research");
     removeDirWindows(customDataRoot());
 
     // 2. Qt's per-application folders (QStandardPaths App*/Cache: shader cache)
-    removeDirWindows(localAppData + "/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyWindows(localAppData + "/FinceptCommunity");
+    removeDirWindows(localAppData + "/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyWindows(localAppData + "/FinceptResearch");
     removeDirWindows(localAppData + "/fincept-dev");
 
     // 3. Roaming per-application folder
-    removeDirWindows(appData + "/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyWindows(appData + "/FinceptCommunity");
+    removeDirWindows(appData + "/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyWindows(appData + "/FinceptResearch");
 
     // 4. Registry — QSettings default format on Windows
-    runAndLog("reg.exe", ["delete", "HKCU\\Software\\FinceptCommunity\\FinceptTerminalCommunity", "/f"]);
+    runAndLog("reg.exe", ["delete", "HKCU\\Software\\FinceptResearch\\FinceptTerminalResearch", "/f"]);
     // The vendor key only when nothing is left in it: `reg delete /f` is
     // recursive. `reg query` prints no HKEY_ line for an empty key.
     runAndLog("cmd.exe", ["/c",
-        "for /f %c in ('reg query \"HKCU\\Software\\FinceptCommunity\" 2^>nul ^| find /c \"HKEY_\"') do " +
-        "(if %c==0 reg delete \"HKCU\\Software\\FinceptCommunity\" /f >nul 2>&1) & exit /b 0"]);
+        "for /f %c in ('reg query \"HKCU\\Software\\FinceptResearch\" 2^>nul ^| find /c \"HKEY_\"') do " +
+        "(if %c==0 reg delete \"HKCU\\Software\\FinceptResearch\" /f >nul 2>&1) & exit /b 0"]);
 
     // 4b. Coding-agent history. The bundled Python scripts keep their files in the
     //     data root (scripts/fincept_paths.py); the home folders older releases
@@ -667,13 +667,13 @@ function cleanUserDataWindows()
     //     name, may hold another build's files, and are left alone.
     if (userProfile) {
         runAndLog("cmd.exe", ["/c",
-            "for /d %d in (\"" + toWin(userProfile) + "\\.claude\\projects\\*com-fincept-terminal-community-agent-workspace*\") do " +
+            "for /d %d in (\"" + toWin(userProfile) + "\\.claude\\projects\\*com-fincept-terminal-research-agent-workspace*\") do " +
             "rmdir /s /q \"%d\" 2>nul & exit /b 0"]);
     }
 
     // 5. This edition's boot log (the log fallback when the data root is unwritable)
     runAndLog("cmd.exe", ["/c",
-        "del /q /f \"" + toWin(tempDir) + "\\fincept-community-boot.log\" 2>nul & exit /b 0"]);
+        "del /q /f \"" + toWin(tempDir) + "\\fincept-research-boot.log\" 2>nul & exit /b 0"]);
 
     // Screenshots the user saved (fincept_YYYYMMDD_HHMMSS.png in the profile)
     // are the user's own files and are deliberately kept.
@@ -718,29 +718,29 @@ function cleanUserDataMac()
     // service are shared with the private build and are left alone.
 
     // 1. Main data root (all profiles), a FINCEPT_DATA_DIR override, Qt's App* folder
-    removeDirPosix(home + "/Library/Application Support/com.fincept.terminal.community");
+    removeDirPosix(home + "/Library/Application Support/com.fincept.terminal.research");
     removeDirPosix(customDataRoot());
-    removeDirPosix(home + "/Library/Application Support/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyPosix(home + "/Library/Application Support/FinceptCommunity");
+    removeDirPosix(home + "/Library/Application Support/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyPosix(home + "/Library/Application Support/FinceptResearch");
     removeDirPosix(home + "/Library/Application Support/fincept-dev");
 
-    // 2. Preferences / plist: QSettings (organization FinceptCommunity) and the
+    // 2. Preferences / plist: QSettings (organization FinceptResearch) and the
     //    bundle-id domain. cfprefsd caches preferences: drop the domains first so
     //    the deleted files are not written back.
     runAndLog("/bin/bash", ["-c",
-        "/usr/bin/defaults delete com.finceptcommunity.FinceptTerminalCommunity >/dev/null 2>&1; " +
-        "/usr/bin/defaults delete com.fincept.terminal.community >/dev/null 2>&1; exit 0"]);
-    removeFilePosix(home + "/Library/Preferences/com.finceptcommunity.FinceptTerminalCommunity.plist");
-    removeFilePosix(home + "/Library/Preferences/com.fincept.terminal.community.plist");
+        "/usr/bin/defaults delete com.finceptresearch.FinceptTerminalResearch >/dev/null 2>&1; " +
+        "/usr/bin/defaults delete com.fincept.terminal.research >/dev/null 2>&1; exit 0"]);
+    removeFilePosix(home + "/Library/Preferences/com.finceptresearch.FinceptTerminalResearch.plist");
+    removeFilePosix(home + "/Library/Preferences/com.fincept.terminal.research.plist");
 
-    // 3. Caches (Qt shader cache lands in Caches/FinceptCommunity/FinceptTerminalCommunity)
-    removeDirPosix(home + "/Library/Caches/com.fincept.terminal.community");
-    removeDirPosix(home + "/Library/Caches/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyPosix(home + "/Library/Caches/FinceptCommunity");
+    // 3. Caches (Qt shader cache lands in Caches/FinceptResearch/FinceptTerminalResearch)
+    removeDirPosix(home + "/Library/Caches/com.fincept.terminal.research");
+    removeDirPosix(home + "/Library/Caches/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyPosix(home + "/Library/Caches/FinceptResearch");
 
     // 4. Saved application state, URL-session storage
-    removeDirPosix(home + "/Library/Saved Application State/com.fincept.terminal.community.savedState");
-    removeDirPosix(home + "/Library/HTTPStorages/com.fincept.terminal.community");
+    removeDirPosix(home + "/Library/Saved Application State/com.fincept.terminal.research.savedState");
+    removeDirPosix(home + "/Library/HTTPStorages/com.fincept.terminal.research");
 
     // 4b. Folders the bundled Python scripts and coding agents create in $HOME
     removeHomeExtrasPosix(home);
@@ -771,28 +771,28 @@ function cleanUserDataLinux()
 
     // 1. Main data root (the app hard-codes ~/.local/share; XDG too, to be safe),
     //    a FINCEPT_DATA_DIR override, and Qt's App* folder
-    removeDirPosix(xdgDat + "/com.fincept.terminal.community");
-    removeDirPosix(home   + "/.local/share/com.fincept.terminal.community");
+    removeDirPosix(xdgDat + "/com.fincept.terminal.research");
+    removeDirPosix(home   + "/.local/share/com.fincept.terminal.research");
     removeDirPosix(customDataRoot());
-    removeDirPosix(xdgDat + "/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyPosix(xdgDat + "/FinceptCommunity");
+    removeDirPosix(xdgDat + "/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyPosix(xdgDat + "/FinceptResearch");
     removeDirPosix(xdgDat + "/fincept-dev");
 
     // 2. QSettings .conf file
-    removeFilePosix(xdgCfg + "/FinceptCommunity/FinceptTerminalCommunity.conf");
-    removeDirIfEmptyPosix(xdgCfg + "/FinceptCommunity");
+    removeFilePosix(xdgCfg + "/FinceptResearch/FinceptTerminalResearch.conf");
+    removeDirIfEmptyPosix(xdgCfg + "/FinceptResearch");
 
-    // 3. Cache dirs (Qt shader cache lands in FinceptCommunity/FinceptTerminalCommunity)
-    removeDirPosix(xdgCch + "/com.fincept.terminal.community");
-    removeDirPosix(xdgCch + "/FinceptCommunity/FinceptTerminalCommunity");
-    removeDirIfEmptyPosix(xdgCch + "/FinceptCommunity");
+    // 3. Cache dirs (Qt shader cache lands in FinceptResearch/FinceptTerminalResearch)
+    removeDirPosix(xdgCch + "/com.fincept.terminal.research");
+    removeDirPosix(xdgCch + "/FinceptResearch/FinceptTerminalResearch");
+    removeDirIfEmptyPosix(xdgCch + "/FinceptResearch");
 
     // 3c. Folders the bundled Python scripts and coding agents create in $HOME
     removeHomeExtrasPosix(home);
 
     // 4. Desktop entry (installed via CreateDesktopEntry at install time — IFW's
     //    own UNDO step removes it, but clean up any stale copies just in case).
-    removeFilePosix(home + "/.local/share/applications/fincept-terminal-community.desktop");
+    removeFilePosix(home + "/.local/share/applications/fincept-terminal-research.desktop");
 
     // 5. This edition's boot log
     removeTempPosix();
@@ -812,7 +812,7 @@ function removeHomeExtrasPosix(home)
     // ~/fincept-terminal/agents.db is the legacy agent repository the private
     // build imports from; this edition keeps its own in <data root>/finagent.
     runAndLog("/bin/bash", ["-c",
-        "rm -rf \"" + shellEscape(home) + "\"/.claude/projects/*com-fincept-terminal-community-agent-workspace* 2>/dev/null; exit 0"]);
+        "rm -rf \"" + shellEscape(home) + "\"/.claude/projects/*com-fincept-terminal-research-agent-workspace* 2>/dev/null; exit 0"]);
 }
 
 function removeTempPosix()
@@ -821,7 +821,7 @@ function removeTempPosix()
     // instance sockets cannot be told apart from the private build's.
     runAndLog("/bin/bash", ["-c",
         "for t in /tmp \"${TMPDIR:-/tmp}\"; do " +
-        "  rm -f \"$t\"/fincept-community-boot.log 2>/dev/null; " +
+        "  rm -f \"$t\"/fincept-research-boot.log 2>/dev/null; " +
         "done; exit 0"]);
 }
 
