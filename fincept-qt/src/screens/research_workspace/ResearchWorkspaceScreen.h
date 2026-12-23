@@ -72,6 +72,11 @@ class ResearchWorkspaceScreen : public QWidget {
     void toggle_monitor(const QString& id);
     void delete_monitor(const QString& id);
     void refresh_monitoring();
+    void save_current_query();
+    void persist_saved_queries();
+    void refresh_saved_queries();
+    void run_saved_query(const QString& query);
+    void delete_saved_query(const QString& query);
     void process_monitor_articles(const QVector<services::NewsArticle>& articles, bool allow_notifications);
     void add_monitor_alert(const services::NewsMonitor& monitor, const services::NewsArticle& article);
     void render_monitor_alerts();
@@ -138,6 +143,9 @@ class ResearchWorkspaceScreen : public QWidget {
     QSet<QString> alerted_keys_;
     QStringList alerted_key_order_;
     bool monitor_bootstrapped_ = false;
+    QTableWidget* saved_queries_table_ = nullptr;
+    QStringList saved_research_queries_;
+    bool saved_queries_storage_ready_ = false;
 };
 
 } // namespace fincept::screens
