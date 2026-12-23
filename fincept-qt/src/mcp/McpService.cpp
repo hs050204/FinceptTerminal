@@ -356,6 +356,12 @@ std::vector<UnifiedTool> McpService::get_agent_tools(const ToolFilter& filter) {
         return it.value();
 
     auto selected = apply_tool_filter(cached_tools_, filter, McpToolSelection::AgentCatalogue);
+    // This fork's AI catalogue is internal-only. External MCP tools do not carry
+    // trustworthy read/write metadata and their execution is denied by the
+    // paper-only policy, so do not advertise unusable or potentially mutating tools.
+    selected.erase(std::remove_if(selected.begin(), selected.end(),
+                                  [](const UnifiedTool& tool) { return !tool.is_internal; }),
+                   selected.end());
     filtered_tools_cache_.insert(key, selected);
     return selected;
 }
@@ -368,7 +374,13 @@ std::vector<UnifiedTool> McpService::select_tools_for_llm_locked(const ToolFilte
     // filters (per agent / per screen) still narrow it.
     if (out_key)
         *out_key = filter_signature(filter);
-    return apply_tool_filter(cached_tools_, filter);
+    auto selected = apply_tool_filter(cached_tools_, filter);
+    // Keep the LLM's advertised tool set aligned with execute_openai_function:
+    // only the audited in-process tools are callable from AI chat in this fork.
+    selected.erase(std::remove_if(selected.begin(), selected.end(),
+                                  [](const UnifiedTool& tool) { return !tool.is_internal; }),
+                   selected.end());
+    return selected;
 }
 
 // Bound any provider's tool array to the dialect's hard declaration limit.
