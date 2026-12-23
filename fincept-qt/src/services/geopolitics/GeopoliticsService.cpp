@@ -520,9 +520,17 @@ void GeopoliticsService::search_hdx_humanitarian(int limit) {
 }
 
 void GeopoliticsService::search_hdx_by_country(const QString& country, int limit) {
-    run_python("hdx_data.py", {"search_by_country", country, QString::number(limit)}, "hdx_country",
-               [this, country](bool ok, const QString& out) {
-                   finish_hdx_search(ok, out, QStringLiteral("hdx_country"), QStringLiteral("country"),
+    search_hdx_by_country(country, limit, QStringLiteral("country"));
+}
+
+void GeopoliticsService::search_hdx_by_country(const QString& country, int limit, const QString& result_context) {
+    const QString scoped_result_context = result_context.trimmed().isEmpty()
+                                              ? QStringLiteral("country")
+                                              : result_context.trimmed();
+    const QString error_context = QStringLiteral("hdx_") + scoped_result_context;
+    run_python("hdx_data.py", {"search_by_country", country, QString::number(limit)}, error_context,
+               [this, country, scoped_result_context, error_context](bool ok, const QString& out) {
+                   finish_hdx_search(ok, out, error_context, scoped_result_context,
                                      QStringLiteral("country:") + country);
                });
 }
