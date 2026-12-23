@@ -948,32 +948,37 @@ fincept_add_test(tst_mcp_ui_catalog
     "${PROJECT_SOURCE_DIR}/src/mcp/core/CoreToolCatalog.cpp"
     "${PROJECT_SOURCE_DIR}/src/mcp/SchemaValidator.cpp")
 
-# The MCP UI engine (src/mcp/core/Ui*.cpp) on real widgets, offscreen; the terminal is replaced by
-# tests/stubs/mcp_ui_host_fake.cpp (UiHost.h + the approval prompt). Refs, editors, tables, batches,
-# waits, modal dialogs, approvals / the one-order-step rule, secrets, snapshots, budgets, error codes.
-fincept_add_test(tst_mcp_ui_engine
-    tst_mcp_ui_engine.cpp
-    stubs/mcp_ui_host_fake.cpp
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiModel.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiRefs.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiItemViews.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiWeb.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiObserve.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiAct.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/server/ApprovalPolicy.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActTarget.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActEdit.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActRisk.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActWeb.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActDiff.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/core/UiRisk.cpp"
-    "${PROJECT_SOURCE_DIR}/src/mcp/ResultStore.cpp"
-    "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp"
-    "${PROJECT_SOURCE_DIR}/src/core/agent/AgentActionScope.cpp")
-# UiWeb.cpp drives QWebEngineView pages, so the engine suite needs WebEngine too.
-target_link_libraries(tst_mcp_ui_engine PRIVATE Qt6::Widgets Qt6::Charts Qt6::Concurrent
-    Qt6::WebEngineCore Qt6::WebEngineWidgets)
-set_tests_properties(tst_mcp_ui_engine PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# The MCP UI engine uses QWebEngineView through UiWeb.cpp. WebEngine is optional in
+# the application build, and the lightweight macOS setup intentionally does not
+# install it. Keep the broad UI-engine test when the module is present; skip only
+# this one suite when the optional Qt component is unavailable.
+find_package(Qt6 ${_FINCEPT_QT_VER_ARGS} QUIET COMPONENTS WebEngineCore WebEngineWidgets)
+if(TARGET Qt6::WebEngineCore AND TARGET Qt6::WebEngineWidgets)
+    fincept_add_test(tst_mcp_ui_engine
+        tst_mcp_ui_engine.cpp
+        stubs/mcp_ui_host_fake.cpp
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiModel.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiRefs.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiItemViews.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiWeb.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiObserve.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiAct.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/server/ApprovalPolicy.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActTarget.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActEdit.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActRisk.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActWeb.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiActDiff.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/core/UiRisk.cpp"
+        "${PROJECT_SOURCE_DIR}/src/mcp/ResultStore.cpp"
+        "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp"
+        "${PROJECT_SOURCE_DIR}/src/core/agent/AgentActionScope.cpp")
+    target_link_libraries(tst_mcp_ui_engine PRIVATE Qt6::Widgets Qt6::Charts Qt6::Concurrent
+        Qt6::WebEngineCore Qt6::WebEngineWidgets)
+    set_tests_properties(tst_mcp_ui_engine PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+else()
+    message(STATUS "Skipping tst_mcp_ui_engine: optional Qt WebEngine modules are not installed")
+endif()
 
 # Data Sources / Data Mapping v2: the tabular model, the connector envelope (fincept_connector.py
 # contract), the text-format parsers and error classes; the mapping engine (casts, dates, periods,
