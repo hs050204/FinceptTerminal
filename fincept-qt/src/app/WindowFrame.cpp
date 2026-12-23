@@ -1316,9 +1316,8 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
         // Recovery / "Continue from last session" path: WorkspaceShell::apply
         // spawns this frame with a non-null adopted_uuid and will call
         // apply_layout(fl) immediately after construction returns. Skip the
-        // default dashboard navigate so we don't (a) leave a stray dashboard
-        // dock widget for ADS restoreState to flag-as-unassigned, and
-        // (b) pay the cost of constructing DashboardScreen just to discard it.
+        // default Research Workspace navigate so we do not leave a stray dock
+        // widget for ADS restoreState to flag as unassigned.
         // If apply_layout subsequently fails, the caller is responsible for
         // falling back to a default screen.
         if (!dock_restored && adopted_uuid.is_null()) {
