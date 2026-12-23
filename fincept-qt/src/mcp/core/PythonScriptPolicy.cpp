@@ -239,8 +239,9 @@ ScriptRisk classify(const QString& key, const QStringList& args, bool runs_code,
         base.endsWith(QLatin1String("_test")) || base.startsWith(QLatin1Char('_')))
         return ScriptRisk::Blocked;
 
-    // Ask first for order / money-moving / destructive commands on any script.
-    // (Checked before the folder rules so `moves_money` is set for exchange/ too.)
+    // This fork is strictly paper-only. The Python runner invokes bundled scripts
+    // directly, outside UnifiedTrading, so broker/exchange order commands must be
+    // blocked here rather than sent to an approval dialog.
     bool money = false;
     bool data = false;
     for (const QString& cmd : command_words(args)) {
@@ -255,19 +256,26 @@ ScriptRisk classify(const QString& key, const QStringList& args, bool runs_code,
     const bool exchange = lower.startsWith(QLatin1String("exchange/"));
     if (moves_money)
         *moves_money = money || (exchange && !exchange_read(base));
-    if (money || data)
+
+    // No AI-run script may place, change or cancel an order, move funds, or
+    // connect to a wallet/broker transaction endpoint. Exchange scripts whose
+    // entry points are explicitly read-only (fetch_*, list_*, ws_stream) remain
+    // available under the existing per-run credential approval.
+    if (money || (exchange && !exchange_read(base)) || lower.contains(QLatin1String("wallet")) ||
+        lower.contains(QLatin1String("broker")))
+        return ScriptRisk::Blocked;
+    if (data)
         return ScriptRisk::Sensitive;
 
-    // Ask first: exchange credentials and orders, LLM agent runners (spend the
-    // user's model credits), live strategy runners, microphone / speaker.
-    if (exchange || lower.startsWith(QLatin1String("agents/")) || lower.startsWith(QLatin1String("voice/")) ||
-        (lower.startsWith(QLatin1String("strategies/")) && lower.contains(QLatin1String("live"))) ||
-        lower.contains(QLatin1String("wallet")) || lower.contains(QLatin1String("broker")))
-        return ScriptRisk::Sensitive;
-
-    // Arbitrary code (a strategy's `code`, an expression) runs with every stored
-    // credential in the environment; reads and writes any file the user can.
+    // Arbitrary exec/eval code can bypass every connector-specific policy and
+    // reuse stored credentials, so it is not exposed to AI-run scripts.
     if (runs_code || base == QLatin1String("spreadsheet"))
+        return ScriptRisk::Blocked;
+
+    // Read-only exchange scripts and other sensitive utilities still require
+    // a per-run approval before stored credentials or local resources are used.
+    if (exchange || lower.startsWith(QLatin1String("agents/")) || lower.startsWith(QLatin1String("voice/")) ||
+        (lower.startsWith(QLatin1String("strategies/")) && lower.contains(QLatin1String("live"))))
         return ScriptRisk::Sensitive;
     return ScriptRisk::Normal;
 }
