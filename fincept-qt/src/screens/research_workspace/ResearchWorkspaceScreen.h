@@ -41,6 +41,7 @@ class ResearchWorkspaceScreen : public QWidget {
 
 
     struct TimelineItem {
+        QString id;
         qint64 timestamp = 0;
         QString source;
         QString category;
