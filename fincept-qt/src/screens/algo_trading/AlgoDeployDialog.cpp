@@ -255,9 +255,10 @@ void AlgoDeployDialog::build_ui() {
 
     mode_combo_ = new QComboBox(this);
     // Visible labels translatable; userData ("paper"/"live") drives logic.
-    mode_combo_->addItem(tr("Paper"), "paper");
-    mode_combo_->addItem(tr("Live"), "live");
-    mode_combo_->setProperty("fincept_agent_risk", "account"); // paper <-> live switch
+    mode_combo_->addItem(tr("Paper (local simulator)"), "paper");
+    mode_combo_->setEnabled(false);
+    mode_combo_->setToolTip(tr("This build supports local paper deployment only. Connected brokers provide market data."));
+    mode_combo_->setAccessibleName(tr("Deployment mode: paper only"));
     connect(mode_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &AlgoDeployDialog::on_mode_changed);
     mode_label_ = new QLabel(tr("Mode:"), this);
     form->addRow(mode_label_, mode_combo_);
@@ -370,8 +371,7 @@ void AlgoDeployDialog::build_ui() {
     session_only_check_ = new QCheckBox(tr("No new entries outside the regular session"), this);
     form->addRow(QString(), session_only_check_);
     flatten_check_ = new QCheckBox(tr("STOP closes the open position first"), this);
-    flatten_check_->setToolTip(tr("The close goes through the normal order path: the paper simulator, or the broker "
-                                  "with the Semi-Auto approval queue and fill confirmation."));
+    flatten_check_->setToolTip(tr("The close is simulated in the local paper portfolio."));
     form->addRow(QString(), flatten_check_);
 
     root->addLayout(form);
@@ -391,7 +391,7 @@ void AlgoDeployDialog::build_ui() {
     // ── Accessibility ────────────────────────────────────────────────────────
     // Screen readers otherwise announce these as bare "combo box" / "spin box".
     symbol_edit_->setAccessibleName(tr("Trading symbol"));
-    mode_combo_->setAccessibleName(tr("Deployment mode, paper or live"));
+    mode_combo_->setAccessibleName(tr("Deployment mode: paper only"));
     side_combo_->setAccessibleName(tr("Entry side, buy or sell"));
     account_combo_->setAccessibleName(tr("Broker account"));
     exchange_combo_->setAccessibleName(tr("Exchange"));
