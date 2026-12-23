@@ -1,6 +1,7 @@
 #include "screens/research_workspace/ResearchWorkspaceScreen.h"
 
 #include "core/events/EventBus.h"
+#include "core/logging/Logger.h"
 #include "services/company_snapshot/CompanySnapshotService.h"
 #include "services/geopolitics/GeopoliticsService.h"
 #include "services/news/NewsMonitorService.h"
@@ -18,10 +19,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
 #include <QUrl>
+
+#include <algorithm>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -206,7 +210,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     country_edit_->setPlaceholderText(tr("e.g. India, Taiwan, United States"));
     connect(country_edit_, &QLineEdit::returnPressed, this, &ResearchWorkspaceScreen::open_country);
     country_row->addWidget(country_edit_, 1);
-    auto* country_button = new QPushButton(tr("OPEN COUNTRY RISK"), country_panel);
+    auto* country_button = new QPushButton(tr("BUILD COUNTRY DOSSIER"), country_panel);
     country_button->setObjectName(QStringLiteral("researchSecondary"));
     country_button->setCursor(Qt::PointingHandCursor);
     connect(country_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_country);
@@ -827,7 +831,7 @@ void ResearchWorkspaceScreen::on_geopolitics_events(const services::geo::EventsP
         item.source = event.source;
         item.category = tr("GEOPOLITICS / %1").arg(services::geo::pretty_category(event.event_category));
         item.headline = event.title;
-        item.location = QStringList{event.city, event.country}.filter(QRegularExpression(QStringLiteral("\\\\S+"))).join(QStringLiteral(", "));
+        item.location = QStringList{event.city, event.country}.filter(QRegularExpression(QStringLiteral("\\S+"))).join(QStringLiteral(", "));
         item.summary = event.event_category;
         item.url = event.url;
         timeline_items_.append(item);
@@ -975,7 +979,7 @@ void ResearchWorkspaceScreen::refresh_monitoring() {
 
     QPointer<ResearchWorkspaceScreen> self(this);
     services::NewsService::instance().fetch_all_news_progressive(
-        false, [self](bool ok, QVector<services::NewsArticle> articles) {
+        true, [self](bool ok, QVector<services::NewsArticle> articles) {
             if (!self)
                 return;
             if (ok)
