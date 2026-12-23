@@ -523,17 +523,20 @@ void AlphaArenaScreen::show_competition(const QString& id) {
             b->setEnabled(false);
         return;
     }
-    // This fork exposes only the local simulator. Old database rows are
-    // sanitized before any competition is started.
+    // The screen can display a historical LIVE record, but the controls and
+    // engine remain paper-only. Legacy live competitions are never resumed.
+    const bool legacy_live_record = comp.value().live_mode;
     live_mode_ = false;
     body_->setCurrentIndex(1);
     grid_->set_competition(id, false);
-    disclaimer_->hide();
+    disclaimer_->setText(
+        tr("LEGACY LIVE RECORD — this fork cannot manage old exchange positions. Check the exchange account directly."));
+    disclaimer_->setVisible(legacy_live_record);
     cadence_spin_->setValue(comp.value().cadence_seconds);
     last_mids_.clear();
     ticker_dir_.clear();
-    venue_badge_->setText(tr("PAPER"));
-    aa_set_tone(venue_badge_, "paper");
+    venue_badge_->setText(legacy_live_record ? tr("LEGACY LIVE • STOPPED") : tr("PAPER"));
+    aa_set_tone(venue_badge_, legacy_live_record ? "live" : "paper");
     update_badges(comp.value().status);
     restore_pending_approvals();
     refresh_dashboard();
