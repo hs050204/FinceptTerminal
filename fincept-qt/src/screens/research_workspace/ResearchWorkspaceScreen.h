@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QPushButton;
