@@ -804,6 +804,7 @@ QMenu* ToolBar::build_navigate_menu() {
     nav(crypto, tr("Crypto Center"), "crypto_center");
 
     auto* res = add_sub(tr("Research & Intelligence"));
+    nav(res, tr("Research Workspace"), "research_workspace");
     nav(res, tr("Equity Research"), "equity_research");
     nav(res, tr("Screener"), "screener"); // registered, but was in no browse surface
     nav(res, tr("Calendars"), "calendars");
@@ -864,6 +865,7 @@ QMenu* ToolBar::build_view_menu() {
     panels->addAction(tr("Equity Trading"), this, [this]() { emit action_triggered("panel_equity"); });
     panels->addAction(tr("Algo Trading"), this, [this]() { emit action_triggered("panel_algo"); });
     panels->addSeparator();
+    panels->addAction(tr("Research Workspace"), this, [this]() { emit action_triggered("panel_research_workspace"); });
     panels->addAction(tr("Equity Research"), this, [this]() { emit action_triggered("panel_research"); });
     panels->addAction(tr("Economics"), this, [this]() { emit action_triggered("panel_economics"); });
     panels->addAction(tr("Geopolitics"), this, [this]() { emit action_triggered("panel_geopolitics"); });
@@ -885,6 +887,7 @@ QMenu* ToolBar::build_view_menu() {
 
     auto* qs_research = persp->addMenu(tr("Research"));
     qs_research->setStyleSheet(popup_ss());
+    qs_research->addAction(tr("Research Workspace"), this, [this]() { emit action_triggered("perspective_research_workspace"); });
     qs_research->addAction(tr("Equity Research"), this, [this]() { emit action_triggered("perspective_research"); });
     qs_research->addAction(tr("Derivatives"), this, [this]() { emit action_triggered("perspective_derivatives"); });
     qs_research->addAction(tr("F&&O"), this, [this]() { emit action_triggered("perspective_fno"); });
