@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Fincept Terminal
+Name=Fincept Terminal Research
 GenericName=Financial Intelligence Terminal
 Comment=Professional financial data terminal with AI analytics, trading, and market data
 Exec=FinceptTerminal %U
-Icon=fincept-terminal-community
+Icon=fincept-terminal-research
 Terminal=false
-StartupWMClass=FinceptTerminalCommunity
+StartupWMClass=FinceptTerminalResearch
 StartupNotify=true
 Categories=Finance;Office;Science;
 Keywords=finance;trading;stocks;crypto;portfolio;AI;analytics;markets;
