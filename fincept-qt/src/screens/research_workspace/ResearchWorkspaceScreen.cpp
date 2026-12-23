@@ -12,9 +12,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QPair>
-#include <QVector>
 #include <QScrollArea>
-#include <QSizePolicy>
+#include <QVector>
 #include <QVBoxLayout>
 
 namespace fincept::screens {
@@ -178,8 +177,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     modules_grid->setVerticalSpacing(10);
 
     auto add_module = [this, modules_panel, modules_grid](int row, int col, const QString& name,
-                                                          const QString& description, const QString& route,
-                                                          const QString& section = QString()) {
+                                                          const QString& description, const QString& route, const QString& section) {
         auto* card = new QFrame(modules_panel);
         card->setObjectName(QStringLiteral("researchModuleCard"));
         card->setMinimumHeight(92);
@@ -207,21 +205,21 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     };
 
     add_module(0, 0, tr("Company Research"), tr("Filings, financials, valuation, peers and company news."),
-               QStringLiteral("equity_research"));
+               QStringLiteral("equity_research"), QString());
     add_module(0, 1, tr("Macro & Economics"), tr("Economic indicators, rates, central banks and government data."),
-               QStringLiteral("economics"));
+               QStringLiteral("economics"), QString());
     add_module(0, 2, tr("Geopolitics & Conflict"), tr("Conflict monitoring, country filters, trade analysis and HDX."),
                QStringLiteral("geopolitics"), QStringLiteral("monitor"));
     add_module(0, 3, tr("Maritime & Logistics"), tr("Vessel and port intelligence, AIS-related research and routes."),
-               QStringLiteral("maritime"));
+               QStringLiteral("maritime"), QString());
     add_module(1, 0, tr("News & Events"), tr("News feeds, market context and developing event coverage."),
-               QStringLiteral("news"));
+               QStringLiteral("news"), QString());
     add_module(1, 1, tr("Entity Relationships"), tr("Explore company and entity connections in the relationship map."),
-               QStringLiteral("relationship_map"));
+               QStringLiteral("relationship_map"), QString());
     add_module(1, 2, tr("Markets"), tr("Cross-asset prices, charts and market context."),
-               QStringLiteral("markets"));
+               QStringLiteral("markets"), QString());
     add_module(1, 3, tr("Data Sources"), tr("Inspect available connectors and configure data-provider access."),
-               QStringLiteral("data_sources"));
+               QStringLiteral("data_sources"), QString());
 
     modules_layout->addLayout(modules_grid);
     page_layout->addWidget(modules_panel);
