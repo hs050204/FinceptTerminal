@@ -160,6 +160,12 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     connect(draft_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::draft_in_ai_chat);
     prompt_actions->addWidget(draft_button);
 
+    auto* save_query_button = new QPushButton(tr("SAVE QUERY"), prompt_panel);
+    save_query_button->setObjectName(QStringLiteral("researchSecondary"));
+    save_query_button->setCursor(Qt::PointingHandCursor);
+    connect(save_query_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::save_current_query);
+    prompt_actions->addWidget(save_query_button);
+
     auto* prompt_note = new QLabel(tr("Requires a configured model. Ollama can run locally."), prompt_panel);
     prompt_note->setObjectName(QStringLiteral("researchMuted"));
     prompt_actions->addWidget(prompt_note, 1);
@@ -168,9 +174,10 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
 
     // Keep the landing view focused. Detailed research, monitors and module
     // navigation live on separate tabs instead of one long scrolling page.
-    auto* workspace_tabs = new QTabWidget(page);
-    workspace_tabs->setObjectName(QStringLiteral("researchWorkspaceTabs"));
-    workspace_tabs->setDocumentMode(true);
+    workspace_tabs_ = new QTabWidget(page);
+    workspace_tabs_->setObjectName(QStringLiteral("researchWorkspaceTabs"));
+    workspace_tabs_->setDocumentMode(true);
+    auto* workspace_tabs = workspace_tabs_;
 
     auto* research_tab = new QWidget(workspace_tabs);
     auto* research_layout = new QVBoxLayout(research_tab);
@@ -455,6 +462,29 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
                 if (context == QLatin1String("events") && dossier_geo_button_)
                     dossier_geo_button_->setEnabled(true);
             });
+
+    // Saved natural-language queries are stored locally. If the settings read
+    // fails or the stored value is malformed, keep persistence disabled rather
+    // than replacing an unknown value with an empty list.
+    const auto saved_queries = SettingsRepository::instance().get(QStringLiteral("research_workspace.saved_queries"));
+    saved_queries_storage_ready_ = saved_queries.is_ok();
+    if (saved_queries.is_ok() && !saved_queries.value().isEmpty()) {
+        QJsonParseError parse_error;
+        const QJsonDocument saved_doc =
+            QJsonDocument::fromJson(saved_queries.value().toUtf8(), &parse_error);
+        if (parse_error.error != QJsonParseError::NoError || !saved_doc.isArray()) {
+            saved_queries_storage_ready_ = false;
+            if (monitor_status_)
+                monitor_status_->setText(tr("Saved query storage could not be parsed; existing data was left untouched."));
+        } else {
+            for (const auto& value : saved_doc.array()) {
+                const QString query = value.toString().trimmed();
+                if (!query.isEmpty() && !saved_research_queries_.contains(query))
+                    saved_research_queries_.append(query);
+            }
+        }
+    }
+    refresh_saved_queries();
 
     // Alert keys survive restarts, preventing old RSS stories from notifying again.
     auto saved_alerts = SettingsRepository::instance().get(QStringLiteral("research_workspace.alerted_keys"));
@@ -873,11 +903,34 @@ void ResearchWorkspaceScreen::build_monitoring_panel(QVBoxLayout* page_layout) {
     });
     layout->addWidget(monitor_alert_table_);
 
+    auto* saved_queries_title = new QLabel(tr("SAVED RESEARCH QUESTIONS"), panel);
+    saved_queries_title->setObjectName(QStringLiteral("researchSectionTitle"));
+    layout->addWidget(saved_queries_title);
+    auto* saved_queries_help = new QLabel(
+        tr("Keep reusable prompts here. DRAFT opens AI Chat for review; it never sends automatically."),
+        panel);
+    saved_queries_help->setObjectName(QStringLiteral("researchMuted"));
+    saved_queries_help->setWordWrap(true);
+    layout->addWidget(saved_queries_help);
+    saved_queries_table_ = new QTableWidget(0, 2, panel);
+    saved_queries_table_->setObjectName(QStringLiteral("researchSavedQueries"));
+    saved_queries_table_->setHorizontalHeaderLabels({tr("QUESTION"), tr("ACTION")});
+    saved_queries_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    saved_queries_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    saved_queries_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    saved_queries_table_->verticalHeader()->setVisible(false);
+    saved_queries_table_->horizontalHeader()->setStretchLastSection(true);
+    saved_queries_table_->setColumnWidth(0, 650);
+    saved_queries_table_->setMinimumHeight(90);
+    saved_queries_table_->setMaximumHeight(180);
+    layout->addWidget(saved_queries_table_);
+
     monitor_timer_ = new QTimer(this);
     monitor_timer_->setInterval(10 * 60 * 1000);
     connect(monitor_timer_, &QTimer::timeout, this, &ResearchWorkspaceScreen::refresh_monitoring);
 
     refresh_monitor_table();
+    refresh_saved_queries();
     panel->setObjectName(QStringLiteral("researchPanel"));
     page_layout->addWidget(panel);
 }
