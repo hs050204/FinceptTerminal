@@ -602,6 +602,14 @@ ToolResult McpService::execute_tool(const QString& server_id, const QString& too
     if (server_id == INTERNAL_SERVER_ID)
         return McpProvider::instance().call_tool(tool_name, args);
 
+    // This build cannot certify arbitrary third-party MCP tools as read-only.
+    // Deny external dispatch centrally so AI chat, agents and other in-process
+    // callers cannot bypass the paper-only restrictions through a custom server.
+    return ToolResult::fail(
+        "paper_only_policy: external MCP execution is disabled in this build");
+
+    // Unreachable legacy external dispatch retained for reference during the
+    // initial fork hardening pass; remove it in the follow-up cleanup.
     // Route to external server — through the same Phase 6.3 auth/destructive
     // gate internal tools get inside call_tool_async (previously this path
     // bypassed it entirely). The MCP wire carries no auth/destructiveness
