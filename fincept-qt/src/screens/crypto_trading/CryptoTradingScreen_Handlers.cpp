@@ -427,6 +427,61 @@ void CryptoTradingScreen::on_mode_toggled() {
                                     "Orders are restricted to the local paper simulator."));
 }
 
+void CryptoTradingScreen::on_api_clicked() {
+    auto* dlg = new CryptoCredentials(exchange_id_, this);
+    // Credentials remain available for read-only exchange market/account data.
+    // Order mutation paths are disabled independently in this personal build.
+    if (auto* sess = session()) {
+        const ExchangeCredentials stored = sess->get_credentials();
+        dlg->set_values(stored.api_key, stored.secret, stored.password, stored.wallet_address, stored.private_key);
+    }
+    const QString exchange = exchange_id_;
+    connect(dlg, &CryptoCredentials::credentials_saved, this,
+            [exchange](const QString& key, const QString& secret, const QString& pw, const QString& wallet,
+                       const QString& pk) {
+                ExchangeCredentials creds;
+                creds.api_key = key;
+                creds.secret = secret;
+                creds.password = pw;
+                creds.wallet_address = wallet;
+                creds.private_key = pk;
+                ExchangeSessionManager::instance().session(exchange)->set_credentials(creds);
+                const bool cleared =
+                    key.isEmpty() && secret.isEmpty() && pw.isEmpty() && wallet.isEmpty() && pk.isEmpty();
+                LOG_INFO(TAG, (cleared ? "Credentials cleared for " : "Credentials saved for ") + exchange);
+            });
+    dlg->exec();
+    dlg->deleteLater();
+    push_key_state();
+}
+
+CryptoTradingScreen::LiveContext CryptoTradingScreen::live_context() const {
+    LiveContext ctx;
+    ctx.exchange = exchange_id_;
+    ctx.selected_symbol = selected_symbol_;
+    if (auto* s = session()) {
+        ctx.creds = s->get_credentials();
+        ctx.account_id = ExchangeDaemonPool::credential_fingerprint(ctx.creds);
+        ctx.account_label = s->account_label();
+    }
+    return ctx;
+}
+
+bool CryptoTradingScreen::live_context_current(const LiveContext& ctx, QString* why) const {
+    QString reason;
+    if (trading_mode_ != TradingMode::Live)
+        reason = tr("the screen is back in PAPER mode");
+    else if (exchange_id_ != ctx.exchange)
+        reason = tr("the exchange changed from %1 to %2").arg(ctx.exchange.toUpper(), exchange_id_.toUpper());
+    else if (selected_symbol_ != ctx.selected_symbol)
+        reason = tr("the pair changed from %1 to %2").arg(ctx.selected_symbol, selected_symbol_);
+    else if (!session() || session()->account_id() != ctx.account_id)
+        reason = tr("the API key for %1 changed").arg(ctx.exchange.toUpper());
+    if (why)
+        *why = reason;
+    return reason.isEmpty();
+}
+
 void CryptoTradingScreen::warm_live_session() {
     // Build the authenticated client and load its market list now, so no order
     // waits on a 20 s market load inside its own time budget.
