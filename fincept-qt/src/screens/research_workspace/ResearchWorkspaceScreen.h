@@ -61,6 +61,7 @@ class ResearchWorkspaceScreen : public QWidget {
     void fetch_country_hdx();
     void on_hdx_results(const QString& context, const QVector<services::geo::HDXDataset>& datasets);
     void on_hdx_error(const QString& context, const QString& message);
+    void process_monitor_events(const QVector<services::geo::NewsEvent>& events);
     void fetch_country_public_data();
     void on_economics_result(const QString& request_id, const services::EconomicsResult& result);
     void clear_country_public_data();
