@@ -69,6 +69,7 @@
 #include "screens/quantlib/QuantLibScreen.h"
 #include "screens/relationship_map/RelationshipMapScreen.h"
 #include "screens/report_builder/ReportBuilderScreen.h"
+#include "screens/research_workspace/ResearchWorkspaceScreen.h"
 #include "screens/screener/ScreenerScreen.h"
 #include "screens/settings/SettingsScreen.h"
 #include "screens/support/SupportScreen.h"
@@ -237,6 +238,7 @@ void WindowFrame::setup_dock_screens() {
     // Each factory builds its screen inside the dock widget's content host
     // (`parent`) — see DockScreenRouter::ScreenFactory for why that matters.
     dock_router_->register_factory("dashboard", [](QWidget* parent) { return new screens::DashboardScreen(parent); });
+    dock_router_->register_factory("research_workspace", [](QWidget* parent) { return new screens::ResearchWorkspaceScreen(parent); });
     dock_router_->register_factory("markets", [](QWidget* parent) { return new screens::MarketsScreen(parent); });
     dock_router_->register_factory("crypto_trading", [](QWidget* parent) { return new screens::CryptoTradingScreen(parent); });
     dock_router_->register_factory("news", [](QWidget* parent) { return new screens::NewsScreen(parent); });
