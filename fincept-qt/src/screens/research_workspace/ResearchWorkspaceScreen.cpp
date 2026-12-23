@@ -1,5 +1,6 @@
 #include "screens/research_workspace/ResearchWorkspaceScreen.h"
 #include "screens/research_workspace/ResearchQueryPlan.h"
+#include "screens/research_workspace/ResearchMonitorDedupe.h"
 
 #include "core/events/EventBus.h"
 #include "core/logging/Logger.h"
@@ -669,14 +670,6 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
     });
     actions->addWidget(dossier_geopolitics_button_);
 
-    dossier_maritime_button_ = new QPushButton(tr("OPEN MARITIME"), dossier_panel_);
-    dossier_maritime_button_->setObjectName(QStringLiteral("researchSecondary"));
-    dossier_maritime_button_->setCursor(Qt::PointingHandCursor);
-    connect(dossier_maritime_button_, &QPushButton::clicked, this, [this]() {
-        open_route(QStringLiteral("maritime"));
-    });
-    actions->addWidget(dossier_maritime_button_);
-
     dossier_hdx_button_ = new QPushButton(tr("FETCH HDX DATASETS"), dossier_panel_);
     dossier_hdx_button_->setObjectName(QStringLiteral("researchSecondary"));
     dossier_hdx_button_->setCursor(Qt::PointingHandCursor);
@@ -821,7 +814,7 @@ void ResearchWorkspaceScreen::build_monitoring_panel(QVBoxLayout* page_layout) {
     layout->addWidget(title);
 
     auto* description = new QLabel(
-        tr("Persistent keyword rules scan the RSS feed as it refreshes. New matches appear below and can trigger configured News Alert notifications."),
+        tr("Keyword rules scan refreshed RSS stories and manually fetched geopolitics events. RSS matches can trigger configured News Alert notifications."),
         panel);
     description->setObjectName(QStringLiteral("researchMuted"));
     description->setWordWrap(true);
@@ -849,7 +842,7 @@ void ResearchWorkspaceScreen::build_monitoring_panel(QVBoxLayout* page_layout) {
     monitor_status_->setObjectName(QStringLiteral("researchMonitorStatus"));
     monitor_status_->setWordWrap(true);
     monitor_actions->addWidget(monitor_status_, 1);
-    monitor_refresh_button_ = new QPushButton(tr("REFRESH NEWS NOW"), panel);
+    monitor_refresh_button_ = new QPushButton(tr("REFRESH RSS NOW"), panel);
     monitor_refresh_button_->setObjectName(QStringLiteral("researchSecondary"));
     monitor_refresh_button_->setCursor(Qt::PointingHandCursor);
     connect(monitor_refresh_button_, &QPushButton::clicked, this, [this]() {
@@ -1318,7 +1311,7 @@ void ResearchWorkspaceScreen::process_monitor_articles(const QVector<services::N
         for (const auto& article : found) {
             if (article.id.isEmpty())
                 continue;
-            const QString key = monitor.id + QLatin1Char('|') + article.id;
+            const QString key = research_monitor_dedup_key(monitor.id, article.headline, article.sort_ts);
             if (alerted_keys_.contains(key))
                 continue;
             alerted_keys_.insert(key);
@@ -1388,7 +1381,7 @@ void ResearchWorkspaceScreen::process_monitor_events(
         for (const auto& article : matches.value(monitor.id)) {
             if (article.id.isEmpty())
                 continue;
-            const QString key = monitor.id + QLatin1Char('|') + article.id;
+            const QString key = research_monitor_dedup_key(monitor.id, article.headline, article.sort_ts);
             if (alerted_keys_.contains(key))
                 continue;
             alerted_keys_.insert(key);
@@ -1776,6 +1769,9 @@ void ResearchWorkspaceScreen::on_economics_result(
                                    .arg(dossier_macro_table_->rowCount());
         if (!last_updated.isEmpty())
             status += tr(" Retrieved: %1.").arg(last_updated);
+        const QString partial_errors = result.data.value(QStringLiteral("error")).toString();
+        if (!partial_errors.isEmpty())
+            status += tr(" Partial source warnings: %1").arg(partial_errors);
         if (result.from_cache)
             status += tr(" Cached response.");
         dossier_macro_status_->setText(status);
