@@ -232,13 +232,15 @@ pr::ExchangeCapabilities KalshiAdapter::capabilities() const {
     c.has_rewards = false;
     c.has_maker_rebates = false;
     c.has_leaderboard = false;
-    c.supports_limit_orders = true;
-    c.supports_market_orders = true;
-    c.supports_gtd = true;
-    c.supports_fok = false; // the Python bridge has no time-in-force field (see place_order)
+    // This fork is read-only for prediction markets. The public market, book,
+    // price-history and trade-tape endpoints remain enabled.
+    c.supports_limit_orders = false;
+    c.supports_market_orders = false;
+    c.supports_gtd = false;
+    c.supports_fok = false;
     c.supports_fak = false;
-    c.supports_decrease_order = true;
-    c.supports_batch_orders = true;
+    c.supports_decrease_order = false;
+    c.supports_batch_orders = false;
     c.quote_currency = QStringLiteral("USD");
     c.min_order_size = 1.0;     // 1 contract
     c.default_tick_size = 0.01; // 1 cent
@@ -775,132 +777,21 @@ void KalshiAdapter::fetch_user_activity(int limit) {
 }
 
 void KalshiAdapter::place_order(const pr::OrderRequest& req) {
-    const auto [ticker, side] = split_asset_id(req.asset_id);
-    if (ticker.isEmpty()) {
-        emit error_occurred(QStringLiteral("place_order"), QStringLiteral("Kalshi asset_id must be '<ticker>:yes|no'"));
-        return;
-    }
-
-    // Kalshi trades whole contracts; int(req.size) below would silently truncate 5.9 -> 5.
-    if (req.size < 1.0 || std::abs(req.size - std::round(req.size)) > 1e-9) {
-        emit error_occurred(QStringLiteral("place_order"),
-                            QStringLiteral("Kalshi orders are whole contracts (size must be an integer >= 1)"));
-        return;
-    }
-
-    // The order ticket offers the time-in-force codes GTC / FOK / FAK (Polymarket's
-    // vocabulary), but Kalshi's order `type` is only "limit" | "market". The old code
-    // forwarded req.order_type.toLower() ("gtc") verbatim, which the bridge put straight
-    // into the request body as type="gtc" — not a valid Kalshi type, and (not being
-    // "limit") sent with no price. Map the codes. FOK / FAK have no field in the bridge's
-    // request, so refuse them instead of quietly turning them into a resting limit order.
-    const QString type_code = req.order_type.trimmed().toUpper();
-    QString kalshi_type;
-    if (type_code.isEmpty() || type_code == QStringLiteral("GTC") || type_code == QStringLiteral("LIMIT")) {
-        kalshi_type = QStringLiteral("limit");
-    } else if (type_code == QStringLiteral("MARKET")) {
-        kalshi_type = QStringLiteral("market");
-    } else {
-        emit error_occurred(QStringLiteral("place_order"),
-                            QStringLiteral("Kalshi: order type %1 is not supported — use GTC").arg(type_code));
-        return;
-    }
-
-    QJsonObject extra;
-    extra.insert("ticker", ticker);
-    extra.insert("side", side);
-    extra.insert("action",
-                 req.side.toLower() == QStringLiteral("sell") ? QStringLiteral("sell") : QStringLiteral("buy"));
-    extra.insert("count", int(req.size));
-    extra.insert("order_type", kalshi_type);
-    // Kalshi limit price is integer cents 1-99. Refuse anything else rather than
-    // clamp / round it: the user confirmed req.price, and 0.555 -> 56c, 0.004 -> 1c
-    // or 0.996 -> 99c would send a different order than the one confirmed.
-    const double cents_exact = req.price * 100.0;
-    const double cents_rounded = std::round(cents_exact);
-    if (std::abs(cents_exact - cents_rounded) > 1e-6 || cents_rounded < 1.0 || cents_rounded > 99.0) {
-        emit error_occurred(QStringLiteral("place_order"),
-                            QStringLiteral("Kalshi prices are whole cents from 0.01 to 0.99 — %1 is not; order not sent")
-                                .arg(QString::number(req.price, 'f', 4)));
-        return;
-    }
-    const int price_cents = int(cents_rounded);
-    if (side != QStringLiteral("yes") && side != QStringLiteral("no")) {
-        emit error_occurred(QStringLiteral("place_order"),
-                            QStringLiteral("Kalshi asset_id must end in ':yes' or ':no' — order not sent"));
-        return;
-    }
-    if (side == QStringLiteral("yes"))
-        extra.insert("yes_price_cents", price_cents);
-    else
-        extra.insert("no_price_cents", price_cents);
-    if (req.expires_ms > 0)
-        extra.insert("expiration_ts", qint64(req.expires_ms / 1000));
-    extra.insert("client_order_id", req.client_order_id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces)
-                                                                  : req.client_order_id);
-    if (!req.source.isEmpty())
-        extra.insert(QLatin1String(kKxSourceKey), req.source); // audit only; run_py does not send it
-
-    QPointer<KalshiAdapter> self = this;
-    run_py(
-        QStringLiteral("place_order"), extra,
-        [self](const QJsonObject& resp) {
-            if (!self)
-                return;
-            pr::OrderResult out;
-            out.ok = resp.value("ok").toBool();
-            out.order_id = resp.value("order_id").toString();
-            out.status = resp.value("status").toString();
-            emit self->order_placed(out);
-        },
-        QStringLiteral("place_order"));
+    Q_UNUSED(req);
+    emit error_occurred(QStringLiteral("place_order"),
+                        QStringLiteral("Paper-only policy: Kalshi order placement is disabled. No order was sent."));
 }
 
 void KalshiAdapter::cancel_order(const QString& order_id) {
-    const QString oid = order_id;
-    QJsonObject extra;
-    extra.insert("order_id", oid);
-    QPointer<KalshiAdapter> self = this;
-    run_py(
-        QStringLiteral("cancel_order"), extra,
-        [self, oid](const QJsonObject& /*resp*/) {
-            if (!self)
-                return;
-            emit self->order_cancelled(oid, true, QString());
-        },
-        QStringLiteral("cancel_order"));
+    emit order_cancelled(order_id, false,
+                         QStringLiteral("Paper-only policy: Kalshi order cancellation is disabled."));
 }
 
-void KalshiAdapter::cancel_all_for_market(const pr::MarketKey& key, const QString& /*asset_id*/) {
-    // Fetch the ticker-filtered open orders and cancel them in one batched
-    // DELETE /portfolio/orders/batched round-trip (instead of N individual
-    // cancels). Empty result set is a silent success.
-    if (key.market_id.isEmpty()) {
-        emit error_occurred(QStringLiteral("cancel_all_for_market"),
-                            QStringLiteral("Kalshi cancel-all requires a ticker"));
-        return;
-    }
-    const QString ticker = key.market_id;
-    QPointer<KalshiAdapter> self = this;
-    QJsonObject extra;
-    extra.insert("ticker", ticker);
-    run_py(
-        QStringLiteral("open_orders"), extra,
-        [self](const QJsonObject& resp) {
-            if (!self)
-                return;
-            QStringList ids;
-            const auto arr = resp.value("orders").toArray();
-            ids.reserve(arr.size());
-            for (const auto& v : arr) {
-                const QString oid = v.toObject().value("order_id").toString();
-                if (!oid.isEmpty())
-                    ids.push_back(oid);
-            }
-            if (!ids.isEmpty())
-                self->cancel_orders_batch(ids);
-        },
-        QStringLiteral("cancel_all_for_market"));
+void KalshiAdapter::cancel_all_for_market(const pr::MarketKey& key, const QString& asset_id) {
+    Q_UNUSED(key);
+    Q_UNUSED(asset_id);
+    emit error_occurred(QStringLiteral("cancel_all_for_market"),
+                        QStringLiteral("Paper-only policy: Kalshi order cancellation is disabled."));
 }
 
 // ── Kalshi-specific public reads ────────────────────────────────────────────
@@ -954,40 +845,11 @@ void KalshiAdapter::fetch_historical_trades(const QString& ticker, int limit, co
 
 void KalshiAdapter::amend_order(const QString& order_id, const QString& side, int price_cents,
                                 const QString& client_order_id) {
-    // `side` is the OUTCOME the price applies to. Anything but yes/no used to fall
-    // through to a NO price — and the blotter passed the action (buy/sell), so every
-    // amend went out as a NO price. Refuse instead of guessing; likewise refuse an
-    // out-of-range price rather than clamping it to one the user did not enter.
-    const QString outcome = side.trimmed().toLower();
-    if (outcome != QStringLiteral("yes") && outcome != QStringLiteral("no")) {
-        emit error_occurred(QStringLiteral("amend_order"),
-                            QStringLiteral("Kalshi amend needs the order's outcome (yes/no), got \"%1\" — not sent")
-                                .arg(side));
-        return;
-    }
-    if (price_cents < 1 || price_cents > 99) {
-        emit error_occurred(QStringLiteral("amend_order"),
-                            QStringLiteral("Kalshi prices are 1-99 cents, got %1 — not sent").arg(price_cents));
-        return;
-    }
-    QJsonObject extra;
-    extra.insert("order_id", order_id);
-    if (outcome == QStringLiteral("yes"))
-        extra.insert("yes_price_cents", price_cents);
-    else
-        extra.insert("no_price_cents", price_cents);
-    if (!client_order_id.isEmpty())
-        extra.insert("client_order_id", client_order_id);
-    const QString oid = order_id;
-    QPointer<KalshiAdapter> self = this;
-    run_py(
-        QStringLiteral("amend_order"), extra,
-        [self, oid](const QJsonObject& /*resp*/) {
-            if (!self)
-                return;
-            emit self->order_amended(oid, true, QString());
-        },
-        QStringLiteral("amend_order"));
+    Q_UNUSED(side);
+    Q_UNUSED(price_cents);
+    Q_UNUSED(client_order_id);
+    emit order_amended(order_id, false,
+                       QStringLiteral("Paper-only policy: Kalshi order amendment is disabled."));
 }
 
 void KalshiAdapter::fetch_order(const QString& order_id) {
@@ -1005,23 +867,8 @@ void KalshiAdapter::fetch_order(const QString& order_id) {
 }
 
 void KalshiAdapter::cancel_orders_batch(const QStringList& order_ids) {
-    if (order_ids.isEmpty())
-        return;
-    QJsonObject extra;
-    QJsonArray ids;
-    for (const auto& id : order_ids)
-        ids.append(id);
-    extra.insert("order_ids", ids);
-    const QStringList ids_copy = order_ids;
-    QPointer<KalshiAdapter> self = this;
-    run_py(
-        QStringLiteral("cancel_orders_batch"), extra,
-        [self, ids_copy](const QJsonObject& /*resp*/) {
-            if (!self)
-                return;
-            emit self->orders_batch_cancelled(ids_copy, true, QString());
-        },
-        QStringLiteral("cancel_orders_batch"));
+    emit orders_batch_cancelled(order_ids, false,
+                                QStringLiteral("Paper-only policy: Kalshi batch cancellation is disabled."));
 }
 
 // ── Kalshi-specific account history ─────────────────────────────────────────
