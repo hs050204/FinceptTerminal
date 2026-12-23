@@ -91,6 +91,14 @@ elif [ "$PLATFORM" = "macos" ]; then
         info "Homebrew not found. Installing..."
         /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     fi
+    # Homebrew's installer updates shell profile files, not this already-running
+    # script. Load the standard prefix explicitly so first-run setup works too.
+    if [ -x /opt/homebrew/bin/brew ]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [ -x /usr/local/bin/brew ]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    fi
+    command -v brew &>/dev/null || fail "Homebrew is not on PATH. Open a new Terminal window and rerun ./setup.sh."
     brew install cmake ninja python@3.11 openssl@3 yt-dlp expat
 
     # ── Self-heal brewed Python's pyexpat on macOS 26+ ──────────────────────
