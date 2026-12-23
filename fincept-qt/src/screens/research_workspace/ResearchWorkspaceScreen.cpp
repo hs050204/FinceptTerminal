@@ -1124,6 +1124,7 @@ void ResearchWorkspaceScreen::open_company() {
             company_snapshot_caption_->setText(snapshot.caption());
             active_entity_name_ = display_name;
             dossier_title_->setText(tr("COMPANY DOSSIER  /  %1").arg(display_name));
+            load_dossier_articles(latest_monitor_articles_);
 
             static const char* const kFields[] = {
                 services::CompanySnapshot::kPrice,
@@ -1189,6 +1190,13 @@ void ResearchWorkspaceScreen::open_country() {
     if (country.isEmpty() || !dossier_panel_)
         return;
 
+    // Invalidate any company snapshot that is still in flight. Its callback
+    // must not overwrite the country dossier or re-enable the wrong controls.
+    ++company_request_serial_;
+    if (company_fetch_button_) {
+        company_fetch_button_->setEnabled(true);
+        company_fetch_button_->setText(tr("FETCH SNAPSHOT"));
+    }
     active_entity_ = country;
     active_entity_name_ = country;
     active_entity_is_country_ = true;
