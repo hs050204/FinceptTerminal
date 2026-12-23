@@ -253,6 +253,16 @@ bool local_paper(const BrokerAccount& account) {
     return account.trading_mode == "paper" && !native_paper_venue(account);
 }
 
+/// This personal fork deliberately supports order mutations only in the local simulator.
+/// Native broker paper endpoints are also disabled so a credential or environment mix-up
+/// can never send an order outside the local paper book.
+QString paper_only_refusal(const BrokerAccount& account) {
+    if (local_paper(account))
+        return {};
+    return QStringLiteral("Paper-only policy: only the local paper simulator is enabled. "
+                          "Live and broker-hosted paper execution are disabled in this build.");
+}
+
 /// Guard for every broker call made on behalf of a PAPER-mode account. native_paper_venue()
 /// already decided this, but credentials can change between that decision and the call, and
 /// a PAPER ticket must never reach a live exchange — so re-verify on the exact credentials
@@ -674,7 +684,8 @@ TradingSession UnifiedTrading::init_session(const QString& broker, const QString
 
     TradingSession session;
     session.broker = broker;
-    session.mode = (mode == "live") ? "live" : "paper";
+    Q_UNUSED(mode);
+    session.mode = QStringLiteral("paper");
     session.is_connected = false;
 
     if (session.mode == "paper") {
@@ -704,7 +715,8 @@ TradingSession UnifiedTrading::switch_mode(const QString& mode) {
         session_->broker = "fyers";
     }
 
-    session_->mode = (mode == "live") ? "live" : "paper";
+    Q_UNUSED(mode);
+    session_->mode = QStringLiteral("paper");
 
     if (session_->mode == "paper" && session_->paper_portfolio_id.isEmpty()) {
         auto portfolio = pt_create_portfolio(session_->broker + " Paper Trading", 1000000.0,
@@ -803,41 +815,9 @@ UnifiedOrderResponse UnifiedTrading::place_paper_order(const TradingSession& ses
 }
 
 UnifiedOrderResponse UnifiedTrading::place_live_order(const TradingSession& session, const UnifiedOrder& order) {
-    const QString live = QStringLiteral("live");
-    auto* broker = BrokerRegistry::instance().get(session.broker);
-    if (!broker) {
-        ut_audit_rejected(session.broker, QString(), live, order, QStringLiteral("broker not found"));
-        return {false, "", "Broker not found: " + session.broker, "live"};
-    }
-
-    auto creds = broker->load_credentials();
-    if (creds.access_token.isEmpty()) {
-        ut_audit_rejected(session.broker, QString(), live, order, QStringLiteral("no access token; not signed in"));
-        return {false, "", "No credentials for " + session.broker + ". Please authenticate.", "live"};
-    }
-
-    // Legacy session path bypasses the account-aware place_order, so it carries
-    // its own risk gate — this reaches a real broker.
-    const QString blocked = risk_block_reason(order.symbol, order.side, order.quantity, order.price, /*paper=*/false,
-                                              order.exchange);
-    if (!blocked.isEmpty()) {
-        ut_audit_risk_rejected(QString(), live, order.symbol, order.side, order.quantity, blocked);
-        return {false, "", "Risk check failed: " + blocked, "live"};
-    }
-    // No account id on the legacy path: user limits + sanity check without the
-    // per-account snapshot (unknown P&L fails a configured daily-loss limit closed).
-    // A refusal is audited by pre_trade_risk itself.
-    if (const auto gate = OrderValidator::pre_trade_risk(QString(), order, /*broker_routed=*/true); !gate.valid)
-        return {false, "", "Risk check failed: " + gate.errors.join("; "), "live"};
-
-    rate_limit_broker(session.broker);
-    ut_audit_submitted(session.broker, QString(), live, order);
-    QElapsedTimer sent;
-    sent.start();
-    auto result = broker->place_order(creds, order);
-    ut_audit_outcome(session.broker, QString(), live, order, result.success, result.order_id, result.error,
-                     sent.elapsed());
-    return {result.success, result.order_id, result.error, "live"};
+    const QString refusal = QStringLiteral("Paper-only policy: live broker execution is disabled.");
+    ut_audit_rejected(session.broker, QString(), QStringLiteral("live"), order, refusal);
+    return {false, QString(), refusal, QStringLiteral("paper")};
 }
 
 UnifiedOrderResponse UnifiedTrading::cancel_order(const QString& order_id) {
@@ -896,8 +876,13 @@ UnifiedOrderResponse UnifiedTrading::place_order(const QString& account_id, cons
         ut_audit_rejected(QString(), account_id, QString(), order, QStringLiteral("account not found"));
         return {false, "", "Account not found: " + account_id, ""};
     }
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_rejected(account.broker_id, account_id, account.trading_mode, order, refusal);
+        publish(OrderFailedEvent{account_id, "PLACE", order.symbol, refusal, account.trading_mode});
+        return {false, "", refusal, account.trading_mode};
+    }
 
-    // Approval gate (live AND paper): an automated order on a Semi-Auto account goes to
+    // Approval gate (paper only): an automated order on a Semi-Auto account goes to
     // the approval queue instead of the broker / simulator — unless it is the execution
     // of an entry a person already approved (ApprovedOrderScope), or an exit-kind order
     // this gate verifies reduce-only against the account's positions right now.
@@ -1005,6 +990,11 @@ UnifiedOrderResponse UnifiedTrading::cancel_order(const QString& account_id, con
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, "", "Account not found: " + account_id, ""};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_action("Order cancel rejected", account.broker_id, account_id, broker_mode_tag(account),
+                        {{"order_id", order_id}, {"reason", refusal}});
+        return {false, order_id, refusal, account.trading_mode};
+    }
 
     if (local_paper(account)) {
         try {
@@ -1048,6 +1038,12 @@ UnifiedOrderResponse UnifiedTrading::modify_order(const QString& account_id, con
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, "", "Account not found: " + account_id, ""};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        auto f = ut_modify_fields(order_id, modifications);
+        f.append(LogField("reason", refusal));
+        ut_audit_action("Order modify rejected", account.broker_id, account_id, broker_mode_tag(account), f);
+        return {false, order_id, refusal, account.trading_mode};
+    }
 
     if (local_paper(account)) {
         auto f = ut_modify_fields(order_id, modifications);
@@ -1186,56 +1182,10 @@ UnifiedOrderResponse UnifiedTrading::place_paper_order_for_account(const QString
 
 UnifiedOrderResponse UnifiedTrading::place_live_order_for_account(const QString& account_id,
                                                                   const UnifiedOrder& order) {
-    auto account = AccountManager::instance().get_account(account_id);
-    const QString mode = broker_mode_tag(account);
-    auto* broker = ut_broker_for(account);
-    if (!broker) {
-        ut_audit_rejected(account.broker_id, account_id, mode, order, QStringLiteral("broker not found"));
-        return {false, "", "Broker not found: " + account.broker_id, mode};
-    }
-
-    auto creds = AccountManager::instance().load_credentials(account_id);
-    if (creds.access_token.isEmpty()) {
-        ut_audit_rejected(account.broker_id, account_id, mode, order,
-                          QStringLiteral("no access token; the account is not signed in"));
-        return {false, "", "No credentials for account " + account.display_name + ". Please authenticate.", mode};
-    }
-
-    // The one place a single order reaches a broker. A PAPER-mode account only gets here
-    // via a verified native paper venue — re-check on the exact credentials about to be used.
-    if (const QString refusal = paper_venue_refusal(account, *broker, creds); !refusal.isEmpty()) {
-        ut_audit_rejected(account.broker_id, account_id, mode, order, refusal);
-        return {false, "", refusal, mode};
-    }
-
-    // Protective SL / TP ride on the entry order only where the adapter actually sends
-    // them and the broker honours them for this product (entry_sl_tp_honoured). Everywhere
-    // else they used to be dropped silently: the order went out and the trader believed
-    // the position was protected. Refuse instead of sending it stripped.
-    if (order.stop_loss > 0.0 || order.take_profit > 0.0) {
-        const BrokerProfile prof = broker->profile();
-        if (!entry_sl_tp_honoured(prof, order.product_type, order.stop_loss > 0.0, order.take_profit > 0.0)) {
-            const QString err = QString("%1 does not accept this stop-loss / take-profit on a %2 entry order — "
-                                        "nothing was sent. Clear SL/TP and place a separate SL order (or a GTT) to "
-                                        "protect the position.")
-                                    .arg(prof.display_name, QString::fromLatin1(product_to_broker_str(order.product_type)));
-            ut_audit_rejected(account.broker_id, account_id, mode, order,
-                              QStringLiteral("stop-loss / take-profit not honoured by the broker for this product"));
-            return {false, "", err, mode};
-        }
-    }
-
-    // Space orders out to the broker's published per-second cap. Without this a
-    // broadcast / basket / algo loop fires as fast as the network allows and the
-    // API key gets throttled or banned mid-batch.
-    rate_limit_broker(account.broker_id);
-    ut_audit_submitted(account.broker_id, account_id, mode, order);
-    QElapsedTimer sent;
-    sent.start();
-    auto result = broker->place_order(creds, order);
-    ut_audit_outcome(account.broker_id, account_id, mode, order, result.success, result.order_id, result.error,
-                     sent.elapsed());
-    return {result.success, result.order_id, result.error, mode};
+    const auto account = AccountManager::instance().get_account(account_id);
+    const QString refusal = QStringLiteral("Paper-only policy: broker-routed execution is disabled.");
+    ut_audit_rejected(account.broker_id, account_id, account.trading_mode, order, refusal);
+    return {false, QString(), refusal, account.trading_mode};
 }
 
 // ============================================================================
@@ -1268,6 +1218,11 @@ ApiResponse<CancelAllResult> UnifiedTrading::cancel_all_orders(const QString& ac
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_action("Cancel all orders rejected", account.broker_id, account_id, broker_mode_tag(account),
+                        {{"reason", refusal}});
+        return {false, std::nullopt, refusal};
+    }
 
     if (local_paper(account)) {
         CancelAllResult result;
@@ -1324,6 +1279,11 @@ ApiResponse<CloseAllResult> UnifiedTrading::close_all_positions(const QString& a
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_action("Close all positions rejected", account.broker_id, account_id, broker_mode_tag(account),
+                        {{"reason", refusal}});
+        return {false, std::nullopt, refusal};
+    }
 
     if (local_paper(account)) {
         CloseAllResult result;
@@ -1413,6 +1373,11 @@ ApiResponse<OrderPlaceResponse> UnifiedTrading::close_position(const QString& ac
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_action("Position close refused", account.broker_id, account_id, broker_mode_tag(account),
+                        {{"symbol", symbol}, {"exchange", exchange}, {"reason", refusal}});
+        return {false, std::nullopt, refusal};
+    }
 
     // No approval gate: this is the engine's own close path — the whole position, on the
     // opposite side (local paper: a reduce_only order; a broker: IBroker::close_position
@@ -1502,6 +1467,11 @@ ApiResponse<OrderPlaceResponse> UnifiedTrading::close_holding(const QString& acc
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        ut_audit_action("Holding exit refused", account.broker_id, account_id, broker_mode_tag(account),
+                        {{"symbol", symbol}, {"exchange", exchange}, {"qty", quantity}, {"reason", refusal}});
+        return {false, std::nullopt, refusal};
+    }
 
     // The local simulator keeps delivery exposure as CNC positions — its own close path
     // already handles them (opposite side, reduce-only, full position).
@@ -1581,6 +1551,11 @@ ApiResponse<SmartOrderResult> UnifiedTrading::place_smart_order(const QString& a
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        LOG_AUDIT(kUtAudit, logf("Smart order rejected",
+                                 {{"account", ut_audit_account(account_id)}, {"reason", refusal}}));
+        return {false, std::nullopt, refusal};
+    }
 
     // Approval gate (see place_order). A queued smart order is stored the way a
     // "smartorder" row is executed on approval (ActionCenter::execute_pending).
@@ -1862,6 +1837,18 @@ void UnifiedTrading::place_basket_orders(const QString& account_id, const Basket
             result.results.append({order.symbol, order.exchange, false, {}, "Account not found: " + account_id});
             result.failed++;
         }
+        if (callback)
+            callback(result);
+        return;
+    }
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        BasketOrderResult result;
+        result.total = basket.orders.size();
+        for (const auto& order : basket.orders) {
+            result.results.append({order.symbol, order.exchange, false, {}, refusal});
+            result.failed++;
+        }
+        LOG_AUDIT(kUtAudit, logf("Basket rejected", {{"account", ut_audit_account(account_id)}, {"reason", refusal}}));
         if (callback)
             callback(result);
         return;
@@ -2169,6 +2156,16 @@ void UnifiedTrading::place_split_orders(const QString& account_id, const SplitOr
         result.chunks_failed++;
         if (callback)
             callback(result);
+        return;
+    }
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty()) {
+        SplitOrderResult result;
+        result.results.append({request.base_order.symbol, request.base_order.exchange, false, {}, refusal});
+        result.chunks_failed++;
+        if (callback)
+            callback(result);
+        LOG_AUDIT(kUtAudit, logf("Split order rejected",
+                                 {{"account", ut_audit_account(account_id)}, {"reason", refusal}}));
         return;
     }
 
@@ -2513,6 +2510,8 @@ UnifiedTrading::unwind_basket_legs(const QString& account_id, const QVector<Bask
     const auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return fail_all("Account not found: " + account_id);
+    if (const QString refusal = paper_only_refusal(account); !refusal.isEmpty())
+        return fail_all(refusal);
 
     if (local_paper(account)) {
         const auto book = pt_get_orders(account.paper_portfolio_id);
