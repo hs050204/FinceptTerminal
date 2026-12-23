@@ -20,7 +20,7 @@ inline QString research_monitor_dedup_key(const QString& monitor_id, const QStri
         return {};
 
     const QString day = observed_timestamp > 0
-                            ? QDateTime::fromSecsSinceEpoch(observed_timestamp, Qt::UTC)
+                            ? QDateTime::fromSecsSinceEpoch(observed_timestamp).toUTC()
                                   .date().toString(Qt::ISODate)
                             : QStringLiteral("undated");
     return monitor_id + QStringLiteral("|story:") + normalized + QLatin1Char('|') + day;
