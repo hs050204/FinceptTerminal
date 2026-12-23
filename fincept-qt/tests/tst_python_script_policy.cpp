@@ -44,26 +44,13 @@ class TestPythonScriptPolicy : public QObject {
   private slots:
     void exchange_order_is_a_live_order_straight_to_the_exchange() {
         const RunGate g = gate_run(order_call());
-        QCOMPARE(g.risk, ScriptRisk::Sensitive);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
         QVERIFY(g.moves_money);
-        QVERIFY(g.refusal.isEmpty());
-        const ToolApprovalRequest& r = g.request;
-        QCOMPARE(r.kind, QStringLiteral("order"));
-        QCOMPARE(r.trading_mode, ApprovalTradingMode::Live);
-        QVERIFY(r.live_trading);
-        QVERIFY(r.destructive);
-        QCOMPARE(r.tool, QStringLiteral("python: exchange/place_order"));
-        QCOMPARE(r.client, QStringLiteral("Codex"));
-        QCOMPARE(r.client_id, QStringLiteral("codex"));
-        QCOMPARE(r.run_id, QStringLiteral("run-00aa11bb22cc33dd"));
-        QVERIFY2(r.description.contains(QStringLiteral("sends the order straight to binance")), qPrintable(r.description));
-        QVERIFY(r.description.contains(QStringLiteral("not through the terminal's trading engine")));
-        QVERIFY(r.description.contains(QStringLiteral("binance BTC/USDT buy limit 0.01 50000")));
-        QCOMPARE(r.args.value(QStringLiteral("sent_to")).toString(), QStringLiteral("binance"));
-        // Credentials on stdin never reach the dialog.
-        const QString shown = everything_shown(r);
-        QVERIFY2(!shown.contains(QLatin1String(kSecret)), qPrintable(shown));
-        QVERIFY(!shown.contains(QStringLiteral("AK1234")));
+        QVERIFY(g.refusal.contains(QStringLiteral("PAPER-only")));
+        QVERIFY(g.refusal.contains(QStringLiteral("binance")));
+        QVERIFY(g.request.kind.isEmpty());
+        QVERIFY(!g.refusal.contains(QStringLiteral("AK1234")));
+        QVERIFY(!g.refusal.contains(QLatin1String(kSecret)));
     }
 
     void prediction_market_orders_name_the_market() {
@@ -73,22 +60,22 @@ class TestPythonScriptPolicy : public QObject {
         c.stdin_data = QByteArrayLiteral("{\"private_key\":\"0xdeadbeefcafe\",\"api_passphrase\":\"pp-77\","
                                          "\"token_id\":\"7123\",\"price\":0.65,\"size\":100,\"side\":\"BUY\"}");
         RunGate g = gate_run(c);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("straight to Polymarket")));
-        // The order itself is shown (price, size, side); the keys are not.
-        const QString shown = everything_shown(g.request);
-        QVERIFY2(shown.contains(QStringLiteral("0.65")) && shown.contains(QStringLiteral("BUY")), qPrintable(shown));
-        QVERIFY(!shown.contains(QStringLiteral("deadbeefcafe")));
-        QVERIFY(!shown.contains(QStringLiteral("pp-77")));
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(g.moves_money);
+        QVERIFY(g.refusal.contains(QStringLiteral("PAPER-only")));
+        QVERIFY(g.refusal.contains(QStringLiteral("Polymarket")));
+        QVERIFY(g.request.kind.isEmpty());
 
         // A command passed only on stdin counts too.
         c.key = QStringLiteral("prediction_kalshi");
         c.argv = {QStringLiteral("--stdin")};
         c.stdin_data = QByteArrayLiteral("{\"action\":\"place_orders_batch\",\"orders\":[]}");
         g = gate_run(c);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
         QVERIFY(g.moves_money);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("straight to Kalshi")));
+        QVERIFY(g.refusal.contains(QStringLiteral("PAPER-only")));
+        QVERIFY(g.refusal.contains(QStringLiteral("Kalshi")));
+        QVERIFY(g.request.kind.isEmpty());
 
         // A read command of the same script runs straight away.
         c.argv = {QStringLiteral("get_orders")};
@@ -104,6 +91,7 @@ class TestPythonScriptPolicy : public QObject {
         RunCall c = order_call();
         c.paper_run = true;
         RunGate g = gate_run(c);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
         QVERIFY(g.moves_money);
         QVERIFY2(g.refusal.contains(QStringLiteral("PAPER")), qPrintable(g.refusal));
         QVERIFY(g.refusal.contains(QStringLiteral("binance")));
@@ -162,8 +150,10 @@ class TestPythonScriptPolicy : public QObject {
         QCOMPARE(g.request.kind, QStringLiteral("code"));
         c.argv = {QStringLiteral("delete_order"), QStringLiteral("42")};
         g = gate_run(c);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("the exchange or broker it connects to")));
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(g.moves_money);
+        QVERIFY(g.refusal.contains(QStringLiteral("PAPER-only")));
+        QVERIFY(g.request.kind.isEmpty());
 
         // Neither kind is ever covered by a timed grant.
         QVERIFY(!approval::timed_grant_allowed(QStringLiteral("order")));
