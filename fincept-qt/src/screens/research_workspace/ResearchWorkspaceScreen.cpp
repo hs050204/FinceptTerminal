@@ -435,6 +435,9 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
                     load_dossier_articles(articles);
             });
 
+    connect(&services::EconomicsService::instance(), &services::EconomicsService::result_ready,
+            this, &ResearchWorkspaceScreen::on_economics_result);
+
     auto& geopolitics = services::geo::GeopoliticsService::instance();
     connect(&geopolitics, &services::geo::GeopoliticsService::events_loaded,
             this, &ResearchWorkspaceScreen::on_geopolitics_events);
@@ -649,6 +652,14 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
     connect(dossier_hdx_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::fetch_country_hdx);
     actions->addWidget(dossier_hdx_button_);
 
+    dossier_public_data_button_ = new QPushButton(tr("FETCH MACRO + TRADE"), dossier_panel_);
+    dossier_public_data_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_public_data_button_->setCursor(Qt::PointingHandCursor);
+    dossier_public_data_button_->setToolTip(tr("Fetches a World Bank country snapshot and UN Comtrade partner flows. Uses public endpoints; Comtrade preview is limited to 500 records per call without a subscription key."));
+    dossier_public_data_button_->setVisible(false);
+    connect(dossier_public_data_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::fetch_country_public_data);
+    actions->addWidget(dossier_public_data_button_);
+
     actions->addStretch(1);
     layout->addLayout(actions);
 
@@ -673,13 +684,67 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
             this, &ResearchWorkspaceScreen::open_timeline_link);
     layout->addWidget(dossier_timeline_);
 
-    dossier_hdx_status_ = new QLabel(dossier_panel_);
+    dossier_sources_tabs_ = new QTabWidget(dossier_panel_);
+    dossier_sources_tabs_->setObjectName(QStringLiteral("researchDossierSources"));
+    dossier_sources_tabs_->setDocumentMode(true);
+
+    dossier_macro_tab_ = new QWidget(dossier_sources_tabs_);
+    auto* macro_layout = new QVBoxLayout(dossier_macro_tab_);
+    macro_layout->setContentsMargins(6, 6, 6, 6);
+    macro_layout->setSpacing(6);
+    dossier_macro_status_ = new QLabel(dossier_macro_tab_);
+    dossier_macro_status_->setObjectName(QStringLiteral("researchDossierStatus"));
+    dossier_macro_status_->setWordWrap(true);
+    macro_layout->addWidget(dossier_macro_status_);
+    dossier_macro_table_ = new QTableWidget(0, 3, dossier_macro_tab_);
+    dossier_macro_table_->setObjectName(QStringLiteral("researchDossierMacroTable"));
+    dossier_macro_table_->setHorizontalHeaderLabels({tr("INDICATOR"), tr("LATEST VALUE"), tr("OBSERVED")});
+    dossier_macro_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    dossier_macro_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    dossier_macro_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    dossier_macro_table_->verticalHeader()->setVisible(false);
+    dossier_macro_table_->horizontalHeader()->setStretchLastSection(true);
+    dossier_macro_table_->setColumnWidth(0, 360);
+    dossier_macro_table_->setColumnWidth(1, 180);
+    dossier_macro_table_->setMinimumHeight(110);
+    dossier_macro_table_->setMaximumHeight(220);
+    macro_layout->addWidget(dossier_macro_table_);
+    dossier_sources_tabs_->addTab(dossier_macro_tab_, tr("MACRO"));
+
+    dossier_trade_tab_ = new QWidget(dossier_sources_tabs_);
+    auto* trade_layout = new QVBoxLayout(dossier_trade_tab_);
+    trade_layout->setContentsMargins(6, 6, 6, 6);
+    trade_layout->setSpacing(6);
+    dossier_trade_status_ = new QLabel(dossier_trade_tab_);
+    dossier_trade_status_->setObjectName(QStringLiteral("researchDossierStatus"));
+    dossier_trade_status_->setWordWrap(true);
+    trade_layout->addWidget(dossier_trade_status_);
+    dossier_trade_table_ = new QTableWidget(0, 4, dossier_trade_tab_);
+    dossier_trade_table_->setObjectName(QStringLiteral("researchDossierTradeTable"));
+    dossier_trade_table_->setHorizontalHeaderLabels(
+        {tr("FLOW"), tr("PARTNER"), tr("TRADE VALUE (USD)"), tr("PERIOD")});
+    dossier_trade_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    dossier_trade_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    dossier_trade_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    dossier_trade_table_->verticalHeader()->setVisible(false);
+    dossier_trade_table_->horizontalHeader()->setStretchLastSection(true);
+    dossier_trade_table_->setColumnWidth(0, 100);
+    dossier_trade_table_->setColumnWidth(1, 280);
+    dossier_trade_table_->setColumnWidth(2, 190);
+    dossier_trade_table_->setMinimumHeight(110);
+    dossier_trade_table_->setMaximumHeight(220);
+    trade_layout->addWidget(dossier_trade_table_);
+    dossier_sources_tabs_->addTab(dossier_trade_tab_, tr("TRADE PARTNERS"));
+
+    dossier_hdx_tab_ = new QWidget(dossier_sources_tabs_);
+    auto* hdx_layout = new QVBoxLayout(dossier_hdx_tab_);
+    hdx_layout->setContentsMargins(6, 6, 6, 6);
+    hdx_layout->setSpacing(6);
+    dossier_hdx_status_ = new QLabel(dossier_hdx_tab_);
     dossier_hdx_status_->setObjectName(QStringLiteral("researchDossierStatus"));
     dossier_hdx_status_->setWordWrap(true);
-    dossier_hdx_status_->hide();
-    layout->addWidget(dossier_hdx_status_);
-
-    dossier_hdx_table_ = new QTableWidget(0, 4, dossier_panel_);
+    hdx_layout->addWidget(dossier_hdx_status_);
+    dossier_hdx_table_ = new QTableWidget(0, 4, dossier_hdx_tab_);
     dossier_hdx_table_->setObjectName(QStringLiteral("researchDossierHdxTable"));
     dossier_hdx_table_->setHorizontalHeaderLabels(
         {tr("DATASET DATE"), tr("PUBLISHER"), tr("RESOURCES"), tr("HDX DATASET")});
@@ -692,9 +757,8 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
     dossier_hdx_table_->setColumnWidth(0, 160);
     dossier_hdx_table_->setColumnWidth(1, 180);
     dossier_hdx_table_->setColumnWidth(2, 90);
-    dossier_hdx_table_->setMinimumHeight(100);
+    dossier_hdx_table_->setMinimumHeight(110);
     dossier_hdx_table_->setMaximumHeight(220);
-    dossier_hdx_table_->hide();
     connect(dossier_hdx_table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
         if (!dossier_hdx_table_)
             return;
@@ -703,7 +767,10 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
         if (!url.isEmpty())
             QDesktopServices::openUrl(QUrl(url));
     });
-    layout->addWidget(dossier_hdx_table_);
+    hdx_layout->addWidget(dossier_hdx_table_);
+    dossier_sources_tabs_->addTab(dossier_hdx_tab_, tr("HDX DATASETS"));
+    dossier_sources_tabs_->hide();
+    layout->addWidget(dossier_sources_tabs_);
 
     dossier_panel_->hide();
     page_layout->addWidget(dossier_panel_);
@@ -1187,6 +1254,9 @@ void ResearchWorkspaceScreen::open_company() {
     active_geo_request_key_.clear();
     active_hdx_context_.clear();
     ++hdx_request_serial_;
+    clear_country_public_data();
+    if (dossier_public_data_button_)
+        dossier_public_data_button_->setVisible(false);
     if (dossier_hdx_button_)
         dossier_hdx_button_->setVisible(false);
     if (dossier_hdx_status_)
@@ -1308,6 +1378,12 @@ void ResearchWorkspaceScreen::open_country() {
     active_geo_request_key_.clear();
     active_hdx_context_.clear();
     ++hdx_request_serial_;
+    clear_country_public_data();
+    if (dossier_public_data_button_) {
+        dossier_public_data_button_->setVisible(true);
+        dossier_public_data_button_->setEnabled(true);
+        dossier_public_data_button_->setText(tr("FETCH MACRO + TRADE"));
+    }
     if (dossier_hdx_button_) {
         dossier_hdx_button_->setVisible(true);
         dossier_hdx_button_->setEnabled(true);
@@ -1338,12 +1414,12 @@ void ResearchWorkspaceScreen::fetch_country_hdx() {
     active_hdx_context_ = QStringLiteral("research_country_%1").arg(++hdx_request_serial_);
     dossier_hdx_button_->setEnabled(false);
     dossier_hdx_button_->setText(tr("SEARCHING HDX…"));
+    dossier_sources_tabs_->setCurrentWidget(dossier_hdx_tab_);
+    dossier_sources_tabs_->show();
     dossier_hdx_status_->setText(
         tr("Searching the public HDX dataset catalogue for %1. Results are dataset metadata, not live incident counts.")
             .arg(active_entity_));
-    dossier_hdx_status_->show();
     dossier_hdx_table_->setRowCount(0);
-    dossier_hdx_table_->hide();
 
     services::geo::GeopoliticsService::instance().search_hdx_by_country(
         active_entity_, 20, active_hdx_context_);
@@ -1393,7 +1469,6 @@ void ResearchWorkspaceScreen::on_hdx_results(
     }
 
     dossier_hdx_table_->resizeRowsToContents();
-    dossier_hdx_table_->setVisible(!datasets.isEmpty());
     dossier_hdx_status_->setText(
         datasets.isEmpty()
             ? tr("No HDX datasets matched %1. This does not mean no humanitarian activity is occurring.")
