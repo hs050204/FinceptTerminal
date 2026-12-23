@@ -145,6 +145,7 @@ class ResearchWorkspaceScreen : public QWidget {
     QStringList alerted_key_order_;
     bool monitor_bootstrapped_ = false;
     QTableWidget* saved_queries_table_ = nullptr;
+    QTabWidget* workspace_tabs_ = nullptr;
     QStringList saved_research_queries_;
     bool saved_queries_storage_ready_ = false;
 };
