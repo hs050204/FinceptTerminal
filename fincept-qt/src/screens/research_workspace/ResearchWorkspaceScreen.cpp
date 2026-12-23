@@ -1271,14 +1271,17 @@ void ResearchWorkspaceScreen::draft_in_ai_chat() {
     // Research-mode instructions travel with the draft, not as hidden system
     // policy. The selected model can use only the tools and sources configured
     // by the user. The AI Chat send button remains an explicit user action.
+    const ResearchQueryPlan plan = ResearchQueryPlan::from_question(question);
     const QString prompt =
-        tr("RESEARCH MODE\n"
-           "Answer as a source-disciplined research analyst. Use relevant read-only tools and connectors that are enabled in this chat; "
+        tr("RESEARCH MODE\\n"
+           "Answer as a source-disciplined research analyst. Use only relevant read-only tools and connectors that are enabled in this chat; "
            "do not attempt trading, transactions, wallet signing, fund transfers or other external mutations. "
            "Cite sources for material factual claims and give publication/observation dates when available. "
-           "Separate verified facts, estimates and analytical inference. State the geographic, historical and provider coverage, "
-           "data freshness, missing information and access limitations. Do not invent values or sources.\n\n"
-           "RESEARCH QUESTION\n%1").arg(question);
+           "Separate verified facts, estimates and analytical inference. State geography, historical coverage, source freshness, "
+           "units, missing information and access limits. Never claim a source was queried unless it was actually queried. "
+           "Do not invent values, events, citations or source availability.\\n\\n"
+           "%1\\n\\n"
+           "RESEARCH QUESTION\\n%2").arg(plan.prompt_block(), question);
     open_route(QStringLiteral("ai_chat"), QStringLiteral("research_prompt"), prompt);
 }
 
