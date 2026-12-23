@@ -28,11 +28,21 @@ Exchange credentials may still be stored in the operating system's secure storag
 
 The wallet service's signing flow and the Solana RPC transaction-broadcast method return a `paper_only_policy` error. The app can still read supported balances, token prices and activity. On-chain swaps, transfers, approvals and other signed transactions are unavailable.
 
+### Prediction markets
+
+Kalshi and Polymarket adapters expose market discovery, public books, trades, history and other read-only data. Order-entry capability flags are disabled, and direct place, amend and cancel methods return a paper-only refusal without calling the provider.
+
+### Automated strategies and Alpha Arena
+
+Algo deployments are forced to the local paper backend. Legacy deployments stored as Live are stopped and will not be resumed. Automated order signals marked Live are rejected before the single-order or multi-leg broker paths.
+
+Alpha Arena competitions are created and run in paper mode. Its Hyperliquid market-data feed remains read-only. The old Hyperliquid venue wrapper no longer mirrors paper fills to the exchange. Existing competitions marked Live are stopped rather than silently continued as paper simulations. The UI warns that any real positions left by the older build must be checked directly with the exchange.
+
 ### AI and Python scripts
 
 The AI Python-script policy blocks order or money-moving commands, non-read-only exchange scripts, wallet/broker scripts, and scripts that execute arbitrary `exec`/`eval` code. Read-only exchange scripts (the `fetch_*`, `list_*` and `ws_stream` entry-point classes) retain the existing per-run credential approval.
 
-AI chat is also prevented from invoking user-configured external MCP tools. The MCP wire format does not provide reliable read/write side-effect metadata, so a third-party tool cannot be certified as research-only by this app.
+All external MCP tool execution is disabled centrally, not just hidden from AI chat. The MCP wire format does not provide reliable read/write side-effect metadata, so a third-party tool cannot be certified as research-only by this app.
 
 ## Scope and limits
 
