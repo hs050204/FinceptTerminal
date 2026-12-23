@@ -7,7 +7,7 @@
 #
 # Removes, for the current user:
 #   - the application, however it was installed
-#       macOS : Fincept Terminal Community.app (DMG; FinceptTerminal.app when
+#       macOS : Fincept Terminal Research.app (DMG; FinceptTerminal.app when
 #               its bundle id is this edition's) or the IFW wizard install
 #       Linux : .deb package or Flatpak; from older releases also an .rpm,
 #               an AppImage or an IFW .run install (no longer published);
@@ -51,22 +51,22 @@ set -u
 # Fincept/FinceptTerminal, fincept-terminal.desktop, /Applications/FinceptTerminal
 # and /opt/FinceptTerminal, and releases of this terminal shared them; none of
 # those is removed here (they may hold the private build's data).
-APP_ID="com.fincept.terminal.community"      # data folder name, macOS bundle id
+APP_ID="com.fincept.terminal.research"      # data folder name, macOS bundle id
 LEGACY_APP_ID="com.fincept.terminal"         # shared with the private build: reported, never removed
 # .deb (and older releases' .rpm) package name, prefix and /usr/bin launcher. "fincept-terminal"
 # in /opt/fincept-terminal is the private build's package AND this terminal's
 # releases up to 4.5.2: removed only when its Homepage/URL is this project's.
-PKG_NAME="fincept-terminal-community"
+PKG_NAME="fincept-terminal-research"
 PKG_PREFIX="/opt/$PKG_NAME"
 LEGACY_PKG_NAME="fincept-terminal"
 LEGACY_PKG_URL="https://github.com/Fincept-Corporation/FinceptTerminal"  # Homepage/URL of this terminal's legacy packages
-MAC_APP_NAME="Fincept Terminal Community.app"  # the .app in this edition's DMG
-DESKTOP_ID="fincept-terminal-community"      # desktop file id, icon name, AppStream file
+MAC_APP_NAME="Fincept Terminal Research.app"  # the .app in this edition's DMG
+DESKTOP_ID="fincept-terminal-research"      # desktop file id, icon name, AppStream file
 FLATPAK_ID="in.fincept.FinceptTerminal"
-QT_ORG="FinceptCommunity"                    # QCoreApplication organization / application name
-QT_APP="FinceptTerminalCommunity"            # (also the IFW install folder name)
-QT_PLIST_DOMAIN="com.finceptcommunity.$QT_APP"   # QSettings on macOS (org has no domain)
-EDITION_ID="community"
+QT_ORG="FinceptResearch"                    # QCoreApplication organization / application name
+QT_APP="FinceptTerminalResearch"            # (also the IFW install folder name)
+QT_PLIST_DOMAIN="com.finceptresearch.$QT_APP"   # QSettings on macOS (org has no domain)
+EDITION_ID="research"
 
 YES=0
 DRY_RUN=0
@@ -319,7 +319,7 @@ owner_of() {
 find_pids() {
     # Only this edition's: a bare FinceptTerminal / FinceptMaintenanceTool may be
     # the private build's (an AppImage of this edition is closed by the user).
-    local pat="FinceptTerminalCommunity|Fincept Terminal Community\\.app/|com\\.fincept\\.terminal\\.community|/opt/fincept-terminal-community/|in\\.fincept\\.FinceptTerminal"
+    local pat="FinceptTerminalResearch|Fincept Terminal Research\\.app/|com\\.fincept\\.terminal\\.research|/opt/fincept-terminal-research/|in\\.fincept\\.FinceptTerminal"
     local pid cmd
     for pid in $(pgrep -u "$TARGET_USER" -f "$pat" 2>/dev/null); do
         [ "$pid" = "$$" ] && continue
@@ -702,7 +702,7 @@ remove_home_extras() {
     # ~/fincept-terminal/agents.db is the legacy agent repository, which the
     # private build imports from; this edition keeps its own in <data root>/finagent.
     # Claude Code history of the coding-agent runs (cwd <root>/agent-workspace/...).
-    for d in "$TARGET_HOME/.claude/projects/"*com-fincept-terminal-community-agent-workspace*; do
+    for d in "$TARGET_HOME/.claude/projects/"*com-fincept-terminal-research-agent-workspace*; do
         [ -d "$d" ] && remove "$d"
     done
     return 0
