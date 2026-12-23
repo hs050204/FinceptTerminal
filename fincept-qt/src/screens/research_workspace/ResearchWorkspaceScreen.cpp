@@ -438,6 +438,10 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     auto& geopolitics = services::geo::GeopoliticsService::instance();
     connect(&geopolitics, &services::geo::GeopoliticsService::events_loaded,
             this, &ResearchWorkspaceScreen::on_geopolitics_events);
+    connect(&geopolitics, &services::geo::GeopoliticsService::hdx_results_loaded,
+            this, &ResearchWorkspaceScreen::on_hdx_results);
+    connect(&geopolitics, &services::geo::GeopoliticsService::error_occurred,
+            this, &ResearchWorkspaceScreen::on_hdx_error);
     connect(&geopolitics, &services::geo::GeopoliticsService::error_occurred,
             this, [this](const QString& context, const QString& message) {
                 if (context == QLatin1String("events") && dossier_status_)
@@ -636,6 +640,15 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
         open_route(QStringLiteral("maritime"));
     });
     actions->addWidget(dossier_maritime_button_);
+
+    dossier_hdx_button_ = new QPushButton(tr("FETCH HDX DATASETS"), dossier_panel_);
+    dossier_hdx_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_hdx_button_->setCursor(Qt::PointingHandCursor);
+    dossier_hdx_button_->setToolTip(tr("Search the public HDX dataset catalogue. This retrieves dataset metadata, not live incident counts, and does not use Fincept API credits."));
+    dossier_hdx_button_->setVisible(false);
+    connect(dossier_hdx_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::fetch_country_hdx);
+    actions->addWidget(dossier_hdx_button_);
+
     actions->addStretch(1);
     layout->addLayout(actions);
 
@@ -659,6 +672,38 @@ void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
     connect(dossier_timeline_, &QTableWidget::cellDoubleClicked,
             this, &ResearchWorkspaceScreen::open_timeline_link);
     layout->addWidget(dossier_timeline_);
+
+    dossier_hdx_status_ = new QLabel(dossier_panel_);
+    dossier_hdx_status_->setObjectName(QStringLiteral("researchDossierStatus"));
+    dossier_hdx_status_->setWordWrap(true);
+    dossier_hdx_status_->hide();
+    layout->addWidget(dossier_hdx_status_);
+
+    dossier_hdx_table_ = new QTableWidget(0, 4, dossier_panel_);
+    dossier_hdx_table_->setObjectName(QStringLiteral("researchDossierHdxTable"));
+    dossier_hdx_table_->setHorizontalHeaderLabels(
+        {tr("DATASET DATE"), tr("PUBLISHER"), tr("RESOURCES"), tr("HDX DATASET")});
+    dossier_hdx_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    dossier_hdx_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    dossier_hdx_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    dossier_hdx_table_->setWordWrap(true);
+    dossier_hdx_table_->verticalHeader()->setVisible(false);
+    dossier_hdx_table_->horizontalHeader()->setStretchLastSection(true);
+    dossier_hdx_table_->setColumnWidth(0, 160);
+    dossier_hdx_table_->setColumnWidth(1, 180);
+    dossier_hdx_table_->setColumnWidth(2, 90);
+    dossier_hdx_table_->setMinimumHeight(100);
+    dossier_hdx_table_->setMaximumHeight(220);
+    dossier_hdx_table_->hide();
+    connect(dossier_hdx_table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        if (!dossier_hdx_table_)
+            return;
+        const auto* item = dossier_hdx_table_->item(row, 3);
+        const QString url = item ? item->data(Qt::UserRole).toString() : QString();
+        if (!url.isEmpty())
+            QDesktopServices::openUrl(QUrl(url));
+    });
+    layout->addWidget(dossier_hdx_table_);
 
     dossier_panel_->hide();
     page_layout->addWidget(dossier_panel_);
@@ -1140,6 +1185,16 @@ void ResearchWorkspaceScreen::open_company() {
     active_entity_name_ = company_requested_symbol_;
     active_entity_is_country_ = false;
     active_geo_request_key_.clear();
+    active_hdx_context_.clear();
+    ++hdx_request_serial_;
+    if (dossier_hdx_button_)
+        dossier_hdx_button_->setVisible(false);
+    if (dossier_hdx_status_)
+        dossier_hdx_status_->hide();
+    if (dossier_hdx_table_) {
+        dossier_hdx_table_->setRowCount(0);
+        dossier_hdx_table_->hide();
+    }
     timeline_items_.clear();
     dossier_panel_->show();
     dossier_title_->setText(tr("COMPANY DOSSIER  /  %1").arg(company_requested_symbol_));
@@ -1251,16 +1306,113 @@ void ResearchWorkspaceScreen::open_country() {
     active_entity_name_ = country;
     active_entity_is_country_ = true;
     active_geo_request_key_.clear();
+    active_hdx_context_.clear();
+    ++hdx_request_serial_;
+    if (dossier_hdx_button_) {
+        dossier_hdx_button_->setVisible(true);
+        dossier_hdx_button_->setEnabled(true);
+        dossier_hdx_button_->setText(tr("FETCH HDX DATASETS"));
+    }
+    if (dossier_hdx_status_)
+        dossier_hdx_status_->hide();
+    if (dossier_hdx_table_) {
+        dossier_hdx_table_->setRowCount(0);
+        dossier_hdx_table_->hide();
+    }
     timeline_items_.clear();
     company_snapshot_panel_->hide();
     dossier_panel_->show();
     dossier_title_->setText(tr("COUNTRY DOSSIER  /  %1").arg(country.toUpper()));
-    dossier_status_->setText(tr("Local RSS timeline selected. Fetching geopolitics events is a separate 3-credit request."));
+    dossier_status_->setText(tr("RSS and HDX metadata are public. Geopolitics conflict events are a separate 3-credit request."));
     dossier_geo_button_->setEnabled(true);
     dossier_geo_button_->setVisible(true);
     dossier_geopolitics_button_->setEnabled(true);
     render_dossier_timeline();
     refresh_dossier_news(false);
+}
+
+void ResearchWorkspaceScreen::fetch_country_hdx() {
+    if (!active_entity_is_country_ || active_entity_.trimmed().isEmpty() || !dossier_hdx_button_)
+        return;
+
+    active_hdx_context_ = QStringLiteral("research_country_%1").arg(++hdx_request_serial_);
+    dossier_hdx_button_->setEnabled(false);
+    dossier_hdx_button_->setText(tr("SEARCHING HDX…"));
+    dossier_hdx_status_->setText(
+        tr("Searching the public HDX dataset catalogue for %1. Results are dataset metadata, not live incident counts.")
+            .arg(active_entity_));
+    dossier_hdx_status_->show();
+    dossier_hdx_table_->setRowCount(0);
+    dossier_hdx_table_->hide();
+
+    services::geo::GeopoliticsService::instance().search_hdx_by_country(
+        active_entity_, 20, active_hdx_context_);
+}
+
+void ResearchWorkspaceScreen::on_hdx_results(
+    const QString& context, const QVector<services::geo::HDXDataset>& datasets) {
+    if (context != active_hdx_context_ || !active_entity_is_country_ || !dossier_hdx_table_)
+        return;
+
+    dossier_hdx_button_->setEnabled(true);
+    dossier_hdx_button_->setText(tr("REFRESH HDX DATASETS"));
+    dossier_hdx_table_->setRowCount(0);
+
+    for (const auto& dataset : datasets) {
+        const int row = dossier_hdx_table_->rowCount();
+        dossier_hdx_table_->insertRow(row);
+        dossier_hdx_table_->setItem(row, 0, new QTableWidgetItem(
+            dataset.date.isEmpty() ? tr("Undated") : dataset.date));
+        dossier_hdx_table_->setItem(row, 1, new QTableWidgetItem(
+            dataset.organization.isEmpty() ? tr("Unknown publisher") : dataset.organization));
+        dossier_hdx_table_->setItem(row, 2, new QTableWidgetItem(
+            QString::number(dataset.num_resources)));
+
+        auto* title = new QTableWidgetItem(
+            dataset.title.isEmpty() ? tr("Untitled dataset") : dataset.title);
+        const QString license = dataset.raw.value(QStringLiteral("license_title")).toString();
+        const QString notes = dataset.notes.simplified();
+        QStringList details;
+        if (!license.isEmpty())
+            details << tr("Licence: %1").arg(license);
+        if (!notes.isEmpty())
+            details << notes;
+        if (!dataset.tags.isEmpty())
+            details << tr("Tags: %1").arg(dataset.tags.join(QStringLiteral(", ")));
+        title->setToolTip(details.join(QStringLiteral("\n\n")));
+
+        QString slug = dataset.raw.value(QStringLiteral("name")).toString();
+        if (slug.isEmpty())
+            slug = dataset.id;
+        const QString dataset_url = slug.isEmpty()
+                                        ? QString()
+                                        : QStringLiteral("https://data.humdata.org/dataset/") +
+                                              QString::fromUtf8(QUrl::toPercentEncoding(slug));
+        title->setData(Qt::UserRole, dataset_url);
+        dossier_hdx_table_->setItem(row, 3, title);
+    }
+
+    dossier_hdx_table_->resizeRowsToContents();
+    dossier_hdx_table_->setVisible(!datasets.isEmpty());
+    dossier_hdx_status_->setText(
+        datasets.isEmpty()
+            ? tr("No HDX datasets matched %1. This does not mean no humanitarian activity is occurring.")
+                  .arg(active_entity_)
+            : tr("%1 HDX datasets returned. Double-click a dataset to open its record. Check its publisher, date and licence before using the underlying data.")
+                  .arg(datasets.size()));
+}
+
+void ResearchWorkspaceScreen::on_hdx_error(const QString& context, const QString& message) {
+    if (context != QStringLiteral("hdx_") + active_hdx_context_ || active_hdx_context_.isEmpty())
+        return;
+    if (dossier_hdx_button_) {
+        dossier_hdx_button_->setEnabled(true);
+        dossier_hdx_button_->setText(tr("RETRY HDX SEARCH"));
+    }
+    if (dossier_hdx_status_) {
+        dossier_hdx_status_->setText(tr("HDX catalogue request failed: %1").arg(message));
+        dossier_hdx_status_->show();
+    }
 }
 
 void ResearchWorkspaceScreen::draft_in_ai_chat() {
