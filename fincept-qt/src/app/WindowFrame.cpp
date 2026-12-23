@@ -122,6 +122,7 @@
 #include <QPointer>
 #include <QScreen>
 #include <QSet>
+#include <QSettings>
 #include <QShortcut>
 #include <QStatusBar>
 #include <QStyle>
@@ -1342,8 +1343,38 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
             // still placeholders (materialize was suppressed above). Defer
             // construction: materialize the active panel first so the user
             // sees content quickly, then fill in remaining visible panels.
-            const QString last = SessionManager::instance().last_screen(window_id_);
-            QTimer::singleShot(0, this, [this, last]() {
+            // Older installs may have persisted the original Dashboard-only layout before
+            // this edition's Research Workspace existed. Migrate that simple default once;
+            // preserve any multi-panel or otherwise customised layout.
+            QSettings research_settings;
+            const QString migration_key = QStringLiteral("research_workspace/default_landing_migrated_v1");
+            bool redirect_dashboard = false;
+            if (!research_settings.value(migration_key, false).toBool()) {
+                int visible_panels = 0;
+                bool dashboard_only = true;
+                if (dock_manager_) {
+                    for (const auto& entry : dock_manager_->dockWidgetsMap().toStdMap()) {
+                        ads::CDockWidget* dw = entry.second;
+                        if (!dw || dw->isClosed())
+                            continue;
+                        ++visible_panels;
+                        if (dw->objectName() != QLatin1String("dashboard"))
+                            dashboard_only = false;
+                    }
+                }
+                research_settings.setValue(migration_key, true);
+                redirect_dashboard = visible_panels == 1 && dashboard_only;
+            }
+
+            if (redirect_dashboard) {
+                QTimer::singleShot(0, this, [this]() {
+                    if (dock_router_)
+                        dock_router_->navigate("research_workspace", true);
+                });
+                LOG_INFO("WindowFrame", "Migrated Dashboard-only layout to Research Workspace");
+            } else {
+                const QString last = SessionManager::instance().last_screen(window_id_);
+                QTimer::singleShot(0, this, [this, last]() {
                 if (!dock_router_ || !dock_manager_)
                     return;
                 // Active panel first — user sees populated content immediately
@@ -1402,6 +1433,7 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
                 };
                 QTimer::singleShot(0, this, MaterialiseWalk{this, pending});
             });
+            }
         }
     } else {
         on_auth_state_changed();
