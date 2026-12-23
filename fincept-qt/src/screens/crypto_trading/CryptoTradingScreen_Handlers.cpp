@@ -403,117 +403,28 @@ void CryptoTradingScreen::switch_symbol(const QString& symbol) {
 }
 
 void CryptoTradingScreen::on_mode_toggled() {
-    const bool is_live = mode_btn_->isChecked();
-
-    // Arming LIVE turns every subsequent click on the ticket into real money
-    // on a real exchange. It used to happen silently on one toggle click, with
-    // only a colour change on a 22 px button to signal it. Require an explicit
-    // acknowledgement; on decline, snap the toggle back rather than leaving
-    // the button and the mode out of sync.
-    if (is_live && trading_mode_ != TradingMode::Live) {
-        const QString account = session() ? session()->account_label() : tr("no API key");
-        const auto answer =
-            QMessageBox::warning(this, tr("Switch to LIVE trading"),
-                                 tr("LIVE mode places real orders on %1 with real funds (account: %2).\n\n"
-                                    "Orders are irreversible once filled. Make sure the API key configured "
-                                    "for this exchange is the account you intend to trade.\n\nSwitch to LIVE?")
-                                     .arg(exchange_id_.toUpper(), account),
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (answer != QMessageBox::Yes) {
-            mode_btn_->setChecked(false);
-            return;
-        }
-    }
-
-    const bool mode_changed = (trading_mode_ == TradingMode::Live) != is_live;
-    trading_mode_ = is_live ? TradingMode::Live : TradingMode::Paper;
-    mode_btn_->setText(is_live ? tr("LIVE") : tr("PAPER"));
-    mode_btn_->setProperty("mode", is_live ? "live" : "paper");
+    // This fork uses the local paper simulator only. Never arm an authenticated
+    // exchange session from the trading-mode control.
+    const bool attempted_live = mode_btn_->isChecked();
+    const bool changed = trading_mode_ != TradingMode::Paper;
+    mode_btn_->blockSignals(true);
+    mode_btn_->setChecked(false);
+    mode_btn_->setText(tr("PAPER"));
+    mode_btn_->setProperty("mode", "paper");
     mode_btn_->style()->unpolish(mode_btn_);
     mode_btn_->style()->polish(mode_btn_);
-    order_entry_->set_mode(!is_live);
-    bottom_panel_->set_mode(!is_live);
-    // Positions / orders / history / stats on screen belong to the mode just left —
-    // paper rows used to sit next to the LIVE balance until (or, on a failed fetch,
-    // instead of) the first live reply. Blank them; the refresh below refills them.
-    if (mode_changed)
+    mode_btn_->blockSignals(false);
+    trading_mode_ = TradingMode::Paper;
+    live_data_timer_->stop();
+    order_entry_->set_mode(true);
+    bottom_panel_->set_mode(true);
+    if (changed)
         bottom_panel_->clear_account_views();
-    push_key_state(); // what the LIVE views say about this exchange's keys
-
-    if (is_live) {
-        live_data_timer_->start(5000);
-        warm_live_session(); // authenticated client + market list ready before the first order
-        refresh_live_data();
-        maybe_fetch_fees(true); // the account's own fee tier, once on entering live
-        async_fetch_leverage_info();
-    } else {
-        live_data_timer_->stop();
-        refresh_portfolio();
-    }
-}
-
-void CryptoTradingScreen::on_api_clicked() {
-    auto* dlg = new CryptoCredentials(exchange_id_, this);
-    // Show what is already stored (the session rehydrates it from SecureStorage at
-    // start-up). The dialog always opened blank, so editing one field — e.g. just the
-    // passphrase — meant re-typing everything, and there was no way to tell whether
-    // keys were saved at all. set_values() existed for exactly this and had no caller.
-    if (auto* sess = session()) {
-        const ExchangeCredentials stored = sess->get_credentials();
-        dlg->set_values(stored.api_key, stored.secret, stored.password, stored.wallet_address, stored.private_key);
-    }
-    // The keys belong to the exchange this dialog was opened for, even if the
-    // screen switches meanwhile (they used to land on the global "current" one).
-    const QString exchange = exchange_id_;
-    connect(dlg, &CryptoCredentials::credentials_saved, this,
-            [exchange](const QString& key, const QString& secret, const QString& pw, const QString& wallet,
-                       const QString& pk) {
-                ExchangeCredentials creds;
-                creds.api_key = key;
-                creds.secret = secret;
-                creds.password = pw;
-                creds.wallet_address = wallet;
-                creds.private_key = pk;
-                ExchangeSessionManager::instance().session(exchange)->set_credentials(creds);
-                const bool cleared =
-                    key.isEmpty() && secret.isEmpty() && pw.isEmpty() && wallet.isEmpty() && pk.isEmpty();
-                LOG_INFO(TAG, (cleared ? "Credentials cleared for " : "Credentials saved for ") + exchange);
-            });
-    dlg->exec();
-    dlg->deleteLater();
-    // Saved, cleared or unchanged: the LIVE views and MY TRADES follow the key state.
-    push_key_state();
-    if (trading_mode_ == TradingMode::Live)
-        refresh_live_data();
-}
-
-// ── LIVE context ─────────────────────────────────────────────────────────────
-
-CryptoTradingScreen::LiveContext CryptoTradingScreen::live_context() const {
-    LiveContext ctx;
-    ctx.exchange = exchange_id_;
-    ctx.selected_symbol = selected_symbol_;
-    if (auto* s = session()) {
-        ctx.creds = s->get_credentials();
-        ctx.account_id = ExchangeDaemonPool::credential_fingerprint(ctx.creds);
-        ctx.account_label = s->account_label();
-    }
-    return ctx;
-}
-
-bool CryptoTradingScreen::live_context_current(const LiveContext& ctx, QString* why) const {
-    QString reason;
-    if (trading_mode_ != TradingMode::Live)
-        reason = tr("the screen is back in PAPER mode");
-    else if (exchange_id_ != ctx.exchange)
-        reason = tr("the exchange changed from %1 to %2").arg(ctx.exchange.toUpper(), exchange_id_.toUpper());
-    else if (selected_symbol_ != ctx.selected_symbol)
-        reason = tr("the pair changed from %1 to %2").arg(ctx.selected_symbol, selected_symbol_);
-    else if (!session() || session()->account_id() != ctx.account_id)
-        reason = tr("the API key for %1 changed").arg(ctx.exchange.toUpper());
-    if (why)
-        *why = reason;
-    return reason.isEmpty();
+    refresh_portfolio();
+    if (attempted_live)
+        QMessageBox::information(this, tr("Paper-only mode"),
+                                 tr("Live exchange trading is disabled in this personal build. "
+                                    "Orders are restricted to the local paper simulator."));
 }
 
 void CryptoTradingScreen::warm_live_session() {
@@ -549,6 +460,11 @@ void CryptoTradingScreen::warm_live_session() {
 
 void CryptoTradingScreen::on_order_submitted(const QString& side, const QString& order_type, double qty, double price,
                                              double stop_price, double sl, double tp) {
+    if (trading_mode_ != TradingMode::Paper) {
+        order_entry_->show_order_refusal(
+            tr("Live exchange trading is disabled. Switch to the local PAPER simulator; nothing was sent."));
+        return;
+    }
     // The ticket press. The order events themselves (submitted / accepted /
     // rejected / unknown) go to the audit log where the order is actually placed.
     LOG_INFO(TAG, fincept::logf("Order ticket submitted",
@@ -756,51 +672,10 @@ void CryptoTradingScreen::on_order_submitted(const QString& side, const QString&
 }
 
 void CryptoTradingScreen::submit_live_order(const LiveContext& ctx, const QJsonObject& args) {
-    // In-flight guard: the order is checked and sent on workers and the GUI
-    // thread returns at once, so the submit button stays disabled until the end
-    // — a double-click or held Ctrl+Enter must not start a second order (CR-07).
-    order_entry_->set_submit_busy(true, tr("CHECKING…"));
-    QPointer<CryptoTradingScreen> self = this;
-    (void)QtConcurrent::run([self, ctx, args]() {
-        QJsonObject prepared;
-        try {
-            prepared = ExchangeSessionManager::instance().session(ctx.exchange)->request_as(
-                "prepare_order", args, ctx.creds, kPrepareTimeoutMs);
-        } catch (...) {
-            LOG_ERROR(TAG, fincept::logf("prepare_order threw",
-                                         {{"exchange", ctx.exchange}, {"symbol", args.value("symbol").toString()}}));
-            prepared = QJsonObject{{"error", QStringLiteral("could not check the order")}};
-        }
-        if (!self)
-            return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, ctx, args, prepared]() {
-                if (!self)
-                    return;
-                self->order_entry_->set_submit_busy(false);
-                QString why;
-                if (!self->live_context_current(ctx, &why)) {
-                    self->order_entry_->show_order_refusal(tr("⚠ Nothing was sent: %1.").arg(why));
-                    return;
-                }
-                if (prepared.contains("error")) {
-                    QString msg = prepared.value("error").toString();
-                    const QJsonArray alts = prepared.value("alternatives").toArray();
-                    if (!alts.isEmpty() && !msg.contains(QStringLiteral("Choose one of"))) {
-                        QStringList list;
-                        for (const auto& a : alts)
-                            list << a.toString();
-                        msg += QLatin1Char('\n') + tr("Choose one of: %1").arg(list.join(", "));
-                    }
-                    LOG_WARN(TAG, QString("Order refused before sending (%1): %2").arg(ctx.exchange, msg));
-                    self->order_entry_->show_order_refusal(tr("⚠ Not sent: %1").arg(msg));
-                    return;
-                }
-                self->confirm_and_place(ctx, args, prepared);
-            },
-            Qt::QueuedConnection);
-    });
+    Q_UNUSED(ctx);
+    Q_UNUSED(args);
+    order_entry_->show_order_refusal(
+        tr("Live exchange order preparation is disabled in this paper-only build. Nothing was sent."));
 }
 
 QString CryptoTradingScreen::order_confirm_text(const LiveContext& ctx, const QJsonObject& p) const {
@@ -879,82 +754,11 @@ QString CryptoTradingScreen::order_confirm_text(const LiveContext& ctx, const QJ
 
 void CryptoTradingScreen::confirm_and_place(const LiveContext& ctx, const QJsonObject& args,
                                             const QJsonObject& prepared) {
-    // C6: everything shown here comes from the prepared order (the snapshot taken
-    // before the dialog), and exactly that is what place_order sends.
-    QMessageBox box(QMessageBox::Warning, tr("Confirm Live Order"), order_confirm_text(ctx, prepared),
-                    QMessageBox::Yes | QMessageBox::No, this);
-    box.setDefaultButton(QMessageBox::No);
-    box.setEscapeButton(QMessageBox::No);
-    if (auto* yes = box.button(QMessageBox::Yes))
-        yes->setText(tr("Place order"));
-    if (auto* yes = box.button(QMessageBox::Yes))
-        yes->setProperty("fincept_agent_risk", "order");
-    box.setDetailedText(tr("Exact exchange request (ccxt create_order):\n") +
-                        QString::fromUtf8(QJsonDocument(prepared.value("create_order").toObject())
-                                              .toJson(QJsonDocument::Indented)));
-    if (box.exec() != QMessageBox::Yes) {
-        order_entry_->show_notice(tr("Order not sent."), QStringLiteral("info"));
-        return;
-    }
-    // Anything that moved while the dialog was open (a linked symbol group, a
-    // state restore, an agent, another window's key change) cancels it.
-    QString why;
-    if (!live_context_current(ctx, &why) || prepared.value("account_id").toString() != ctx.account_id) {
-        if (why.isEmpty())
-            why = tr("the API key changed");
-        QMessageBox::warning(this, tr("Order Not Sent"), tr("Nothing was sent: %1.").arg(why));
-        return;
-    }
-    QJsonObject place = args;
-    place["confirm_hash"] = prepared.value("confirm_hash");
-    place["ref_price"] = prepared.value("ref_price");
-    place["account_id"] = ctx.account_id;
-    order_entry_->set_submit_busy(true, tr("SENDING…"));
-    // Who placed it, captured AFTER the confirmation on the GUI thread: an agent that
-    // answered the dialog inside its step is the agent; a person who pressed "Place
-    // order" is outside any agent step, so the order is the person's ("ticket").
-    // Carried to the outcome lines in a local copy of the prepared order (never sent).
-    QJsonObject prepared_src = prepared;
-    prepared_src[QStringLiteral("_order_source")] = capture_order_source(QStringLiteral("ticket"));
-    LOG_AUDIT("Orders", "Order submitted",
-              {{"venue", ctx.exchange},
-               {"account", fincept::log_mask(ctx.account_id)},
-               {"mode", "live"},
-               {"symbol", prepared.value("market").toObject().value("symbol").toString()},
-               {"side", prepared.value("side").toString()},
-               {"type", prepared.value("type").toString()},
-               {"qty", prepared.value("amount_text").toString()},
-               {"price", prepared.value("price").toString()},
-               {"stop", prepared.value("stop_price").toString()},
-               {"client_id", prepared.value("client_order_id").toVariant().toString()},
-               {"source", prepared_src.value(QStringLiteral("_order_source")).toString()}});
-    QPointer<CryptoTradingScreen> self = this;
-    (void)QtConcurrent::run([self, ctx, args, prepared = prepared_src, place]() {
-        QJsonObject reply;
-        try {
-            reply = ExchangeSessionManager::instance().session(ctx.exchange)->request_as("place_order", place,
-                                                                                         ctx.creds, kPlaceTimeoutMs);
-        } catch (...) {
-            LOG_ERROR(TAG, fincept::logf("place_order threw, outcome unknown",
-                                         {{"exchange", ctx.exchange},
-                                          {"symbol", place.value("symbol").toString()},
-                                          {"side", place.value("side").toString()},
-                                          {"qty", place.value("amount").toDouble()}}));
-            reply = QJsonObject{{"error", QStringLiteral("unexpected error while sending")},
-                                {"code", "UNKNOWN_ERROR"}};
-        }
-        if (!self)
-            return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, ctx, args, prepared, reply]() {
-                if (!self)
-                    return;
-                self->order_entry_->set_submit_busy(false);
-                self->report_order_outcome(ctx, args, prepared, reply);
-            },
-            Qt::QueuedConnection);
-    });
+    Q_UNUSED(ctx);
+    Q_UNUSED(args);
+    Q_UNUSED(prepared);
+    order_entry_->show_order_refusal(
+        tr("Live exchange order placement is disabled in this paper-only build. Nothing was sent."));
 }
 
 void CryptoTradingScreen::report_order_outcome(const LiveContext& ctx, const QJsonObject& args,
@@ -1127,6 +931,11 @@ void CryptoTradingScreen::look_up_unconfirmed_order(const LiveContext& ctx, cons
 }
 
 void CryptoTradingScreen::on_cancel_order(const QString& order_id, const QString& order_symbol) {
+    if (trading_mode_ != TradingMode::Paper) {
+        QMessageBox::information(this, tr("Paper-only mode"),
+                                 tr("Live exchange order cancellation is disabled in this build."));
+        return;
+    }
     LOG_AUDIT("Orders", "Order cancel requested",
               {{"venue", exchange_id_},
                {"mode", trading_mode_ == TradingMode::Paper ? "paper" : "live"},
@@ -1255,6 +1064,11 @@ void CryptoTradingScreen::update_futures_visibility() {
 // ── Bulk actions (H7: scope explicit, listed fresh, defaults to the market on screen) ──
 
 void CryptoTradingScreen::on_cancel_all_orders() {
+    if (trading_mode_ != TradingMode::Paper) {
+        QMessageBox::information(this, tr("Paper-only mode"),
+                                 tr("Live exchange order cancellation is disabled in this build."));
+        return;
+    }
     if (trading_mode_ == TradingMode::Paper) {
         if (portfolio_id_.isEmpty())
             return;
@@ -1448,6 +1262,11 @@ void CryptoTradingScreen::on_cancel_all_orders() {
 }
 
 void CryptoTradingScreen::on_close_all_positions() {
+    if (trading_mode_ != TradingMode::Paper) {
+        QMessageBox::information(this, tr("Paper-only mode"),
+                                 tr("Live exchange position closing is disabled in this build."));
+        return;
+    }
     if (trading_mode_ == TradingMode::Paper) {
         if (portfolio_id_.isEmpty())
             return;
@@ -1515,6 +1334,11 @@ void CryptoTradingScreen::on_close_all_positions() {
 void CryptoTradingScreen::on_close_position(const QString& symbol) {
     if (symbol.isEmpty())
         return;
+    if (trading_mode_ != TradingMode::Paper) {
+        QMessageBox::information(this, tr("Paper-only mode"),
+                                 tr("Live exchange position closing is disabled in this build."));
+        return;
+    }
     if (trading_mode_ == TradingMode::Paper) {
         if (portfolio_id_.isEmpty())
             return;
@@ -1575,209 +1399,18 @@ void CryptoTradingScreen::on_close_position(const QString& symbol) {
 }
 
 void CryptoTradingScreen::close_live_positions(const QString& only_symbol) {
-    // H5 / H7: positions are read fresh; each close is prepared like a ticket
-    // order (reduce-only, sized in the position's own contracts, a slippage
-    // bound where the venue has no market orders, e.g. Hyperliquid) and listed
-    // in one confirmation; only what was listed is sent.
-    if (account_action_busy_) {
-        QMessageBox::information(this, tr("Close Positions"),
-                                 tr("The previous cancel / close is still running — wait for its result."));
-        return;
-    }
-    const LiveContext ctx = live_context();
-    const QString scope = !only_symbol.isEmpty() ? only_symbol
-                          : (market_.valid() && market_.match == QLatin1String("exact")) ? market_.symbol
-                                                                                          : QString();
-    const QString ticket_margin = order_entry_->margin_mode();
-    const int ticket_leverage = order_entry_->leverage();
-    account_action_busy_ = true;
-    QPointer<CryptoTradingScreen> self = this;
-    (void)QtConcurrent::run([self, ctx, scope, only_symbol, ticket_margin, ticket_leverage]() {
-        auto* s = ExchangeSessionManager::instance().session(ctx.exchange);
-        const QJsonObject pos = s->request_as("fetch_positions", {}, ctx.creds, kAccountCallTimeoutMs);
-        QVector<QJsonObject> args_in, prep_in, args_out, prep_out;
-        QStringList problems;
-        for (const auto& v : pos.value("positions").toArray()) {
-            const QJsonObject p = v.toObject();
-            const QString sym = p.value("symbol").toString();
-            const double contracts = p.value("contracts").toDouble();
-            if (sym.isEmpty() || contracts == 0)
-                continue;
-            if (!only_symbol.isEmpty() && sym != only_symbol)
-                continue;
-            const QString close_side = live_close_side(p, contracts);
-            if (close_side.isEmpty()) {
-                problems << tr("%1: the exchange did not report whether this position is long or short (side "
-                               "\"%2\"), so it is not closed here — close it on the exchange.")
-                                .arg(sym, p.value("side").toString());
-                continue;
-            }
-            QString margin = p.value("marginMode").toString().toLower();
-            if (margin != QLatin1String("cross") && margin != QLatin1String("isolated"))
-                margin = ticket_margin;
-            int lev = static_cast<int>(p.value("leverage").toDouble());
-            if (lev < 1)
-                lev = ticket_leverage;
-            QJsonObject a{{"symbol", sym},
-                          {"side", close_side},
-                          {"type", "market"},
-                          {"amount", std::abs(contracts)},
-                          {"amount_unit", "contracts"},
-                          {"reduce_only", true},
-                          {"margin_mode", margin},
-                          {"leverage", lev},
-                          {"client_order_token", new_client_token()}};
-            const QJsonObject prep = s->request_as("prepare_order", a, ctx.creds, kPrepareTimeoutMs);
-            if (prep.contains("error")) {
-                problems << tr("%1: cannot be closed from here — %2").arg(sym, prep.value("error").toString());
-                continue;
-            }
-            const bool in_scope = scope.isEmpty() || sym == scope;
-            (in_scope ? args_in : args_out).append(a);
-            (in_scope ? prep_in : prep_out).append(prep);
-        }
-        if (!self)
-            return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, ctx, scope, only_symbol, pos, args_in, prep_in, args_out, prep_out, problems]() {
-                if (!self)
-                    return;
-                self->account_action_busy_ = false;
-                QString why;
-                if (!self->live_context_current(ctx, &why))
-                    return;
-                if (pos.contains("error")) {
-                    QMessageBox::warning(self, tr("Close Positions"),
-                                         tr("Could not read positions from %1:\n%2")
-                                             .arg(ctx.exchange.toUpper(), pos.value("error").toString()));
-                    return;
-                }
-                const QString where = scope.isEmpty() ? tr("the whole %1 account").arg(ctx.exchange.toUpper()) : scope;
-                if (prep_in.isEmpty() && prep_out.isEmpty()) {
-                    QMessageBox::information(self, tr("Close Positions"),
-                                             (problems.isEmpty() ? tr("No open position on %1.").arg(where)
-                                                                 : problems.join(QLatin1Char('\n'))));
-                    return;
-                }
-                QStringList lines;
-                for (const auto& p : prep_in)
-                    lines << prepared_line(p);
-                QString text = tr("Close these LIVE positions on %1 (%2) with reduce-only market orders?\n\n")
-                                   .arg(where, ctx.account_label) +
-                               (lines.isEmpty() ? tr("(no open position on %1)").arg(where)
-                                                : lines.join(QLatin1Char('\n')));
-                if (!prep_out.isEmpty())
-                    text += QLatin1String("\n\n") +
-                            tr("%1 position(s) on other markets are NOT affected unless you choose the whole account.")
-                                .arg(prep_out.size());
-                if (!problems.isEmpty())
-                    text += QLatin1String("\n\n") + problems.join(QLatin1Char('\n'));
-                QMessageBox box(QMessageBox::Warning, tr("Close Live Positions"), text, QMessageBox::NoButton, self);
-                QAbstractButton* scope_btn =
-                    prep_in.isEmpty()
-                        ? nullptr
-                        : box.addButton(tr("Close positions on %1 (%2)").arg(where).arg(prep_in.size()),
-                                        QMessageBox::AcceptRole);
-                QAbstractButton* all_btn =
-                    (!prep_out.isEmpty() && only_symbol.isEmpty())
-                        ? box.addButton(tr("Close positions on the whole account (%1)")
-                                            .arg(prep_in.size() + prep_out.size()),
-                                        QMessageBox::DestructiveRole)
-                        : nullptr;
-                for (QAbstractButton* b : {scope_btn, all_btn})
-                    if (b)
-                        b->setProperty("fincept_agent_risk", "order");
-                QPushButton* keep = box.addButton(tr("Keep"), QMessageBox::RejectRole);
-                box.setDefaultButton(keep);
-                box.setEscapeButton(keep);
-                box.exec();
-                const QAbstractButton* clicked = box.clickedButton();
-                if (!clicked || clicked == keep || (clicked != scope_btn && clicked != all_btn))
-                    return;
-                QVector<QJsonObject> a = args_in, p = prep_in;
-                if (clicked == all_btn) {
-                    a += args_out;
-                    p += prep_out;
-                }
-                self->place_prepared_batch(ctx, a, p, tr("Close Live Positions"));
-            },
-            Qt::QueuedConnection);
-    });
+    Q_UNUSED(only_symbol);
+    QMessageBox::information(this, tr("Paper-only mode"),
+                             tr("Live exchange position closing is disabled in this build."));
 }
 
 void CryptoTradingScreen::place_prepared_batch(const LiveContext& ctx, const QVector<QJsonObject>& args,
                                                const QVector<QJsonObject>& prepared, const QString& title) {
-    QString why;
-    if (!live_context_current(ctx, &why)) {
-        QMessageBox::warning(this, title, tr("Nothing was sent: %1.").arg(why));
-        return;
-    }
-    account_action_busy_ = true;
-    QPointer<CryptoTradingScreen> self = this;
-    (void)QtConcurrent::run([self, ctx, args, prepared, title]() {
-        auto* s = ExchangeSessionManager::instance().session(ctx.exchange);
-        QStringList lines;
-        int unknown = 0;
-        for (int i = 0; i < args.size() && i < prepared.size(); ++i) {
-            QJsonObject place = args[i];
-            place["confirm_hash"] = prepared[i].value("confirm_hash");
-            place["ref_price"] = prepared[i].value("ref_price");
-            place["account_id"] = ctx.account_id;
-            const QString close_symbol = prepared[i].value("market").toObject().value("symbol").toString();
-            LOG_AUDIT("Orders", "Order submitted",
-                      {{"venue", ctx.exchange},
-                       {"account", fincept::log_mask(ctx.account_id)},
-                       {"mode", "live"},
-                       {"symbol", close_symbol},
-                       {"side", prepared[i].value("side").toString()},
-                       {"type", prepared[i].value("type").toString()},
-                       {"qty", prepared[i].value("amount_text").toString()},
-                       {"client_id", prepared[i].value("client_order_id").toVariant().toString()},
-                       {"source", "position_close"}});
-            const QJsonObject r = s->request_as("place_order", place, ctx.creds, kPlaceTimeoutMs);
-            QString outcome = crypto::account_change_outcome(r);
-            if (outcome == QLatin1String("accepted") && r.value("exchange").toString() != ctx.exchange)
-                outcome = QStringLiteral("unknown");
-            LOG_AUDIT("Orders", "Position close result",
-                      {{"venue", ctx.exchange},
-                       {"mode", "live"},
-                       {"symbol", close_symbol},
-                       {"outcome", outcome},
-                       {"order_id", r.value("id").toVariant().toString()},
-                       {"reason", r.value("error").toString()}});
-            const QString what = prepared_line(prepared[i]);
-            if (outcome == QLatin1String("accepted"))
-                lines << tr("✓ %1 — order %2%3")
-                             .arg(what, r.value("id").toVariant().toString(),
-                                  r.value("status").toString().isEmpty() ? QString()
-                                                                         : tr(", %1").arg(r.value("status").toString()));
-            else if (outcome == QLatin1String("rejected"))
-                lines << tr("✗ %1 — not placed: %2").arg(what, r.value("error").toString());
-            else {
-                ++unknown;
-                lines << tr("? %1 — NOT CONFIRMED, it may have been placed (%2); not re-sent")
-                             .arg(what, r.value("error").toString());
-            }
-        }
-        if (!self)
-            return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, lines, unknown, title]() {
-                if (!self)
-                    return;
-                self->account_action_busy_ = false;
-                // Each close was written to the audit log (Position close result) as it was answered.
-                LOG_DEBUG(TAG, title + ": " + lines.join(" | "));
-                QMessageBox::information(self, title, lines.join(QLatin1Char('\n')));
-                if (unknown > 0)
-                    self->reconcile_after_unconfirmed();
-                else
-                    self->refresh_live_data();
-            },
-            Qt::QueuedConnection);
-    });
+    Q_UNUSED(ctx);
+    Q_UNUSED(args);
+    Q_UNUSED(prepared);
+    QMessageBox::information(this, title,
+                             tr("Live exchange order placement is disabled in this paper-only build."));
 }
 
 // ============================================================================
