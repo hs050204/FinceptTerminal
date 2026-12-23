@@ -52,7 +52,7 @@ A future code change must preserve the paper-only boundary. New connectors and t
 
 ## Verification status
 
-The policy changes are committed on `work/research-intelligence`. They have not yet been compiled or tested on macOS. Treat the policy as an implementation in progress until the native build and the verification checklist pass.
+The paper-only code changes compiled in the preceding macOS build and the application launched after the ad-hoc code-signing fix. The Research Workspace UI was added after that build and still needs a fresh compile. Runtime checks of the blocked execution paths have not been completed; treat the policy as an implementation in progress until the manual verification checklist passes.
 
 ## Required manual verification
 
