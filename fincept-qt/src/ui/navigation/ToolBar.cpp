@@ -784,6 +784,10 @@ QMenu* ToolBar::build_navigate_menu() {
         menu->addAction(literal_ampersands(label), this, [this, id]() { emit navigate_to(id); });
     };
 
+    // Keep the research landing page one click away instead of burying it in a submenu.
+    nav(m, tr("Research Workspace"), "research_workspace");
+    m->addSeparator();
+
     auto* mkt = add_sub(tr("Markets & Data"));
     nav(mkt, tr("Economics"), "economics");
     nav(mkt, tr("GOVT Data"), "gov_data");
