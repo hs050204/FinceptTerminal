@@ -83,18 +83,9 @@ class WalletService : public QObject {
     /// `build_swap()` directly when the user clicks SWAP.
     class PumpFunSwapService* swap_service() noexcept { return swap_service_; }
 
-    /// Forward `tx_base64` to the user's wallet for `signAndSendTransaction`.
-    ///
-    /// Opens a small modal `SignTransactionDialog` parented to `parent` (or
-    /// `nullptr` for a top-level dialog), spins up a per-call `WalletTxBridge`,
-    /// and launches the wallet HTML page in the user's default browser.
-    ///
-    /// `dialog_title` and `dialog_lede` are the user-facing strings shown on
-    /// the wait dialog (e.g. "Sign swap" / "Approve in Phantom to complete
-    /// the trade.").
-    ///
-    /// `cb` resolves with the base58 signature on success, or an error code
-    /// on cancel / timeout / wallet error. Always called on the UI thread.
+    /// Transaction signing and broadcast are disabled in this paper-only fork.
+    /// The callback receives a `paper_only_policy` error; read-only wallet
+    /// balance, token-price and activity queries remain available.
     void sign_and_send(const QString& tx_base64, const QString& dialog_title, const QString& dialog_lede,
                        QWidget* parent, std::function<void(Result<QString>)> cb);
 
