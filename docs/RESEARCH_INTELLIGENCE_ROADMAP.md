@@ -11,11 +11,11 @@ The fork is not a promise that every data feed is free, global, real-time or ava
 The native Research Workspace is integrated on `work/research-intelligence`:
 
 - The workspace is registered in the dock router and exposed in Navigate, Float Panel and Quick Switch. Fresh windows open on it; a one-time migration redirects a Dashboard-only saved layout.
-- The landing view is split into Research, Monitors and Modules tabs. The query composer is shorter; detailed monitor tables and module cards no longer extend the first research screen into one long page.
+- The landing view is split into Research, Monitors and Modules tabs. The query composer is shorter; detailed monitor tables and module cards no longer extend the first research screen into one long page. The duplicate Maritime shortcut was removed from country actions; Maritime remains in Modules.
 - Company lookup displays the existing Yahoo Finance / SEC EDGAR snapshot, including the financial fields the configured source returns, and builds a ticker/name-filtered RSS timeline. FULL RESEARCH still opens the deeper native Equity Research screen.
 - Country lookup builds a country dossier in the workspace from matching RSS coverage. Separate user-triggered actions fetch country-filtered geopolitics events (the endpoint is documented by the service as a 3-credit request), public HDX dataset metadata, a World Bank macro snapshot and UN Comtrade partner flows. The returned conflict events merge into the timeline; the public country datasets and indicators appear in source tabs.
 - Timeline rows show observation time, source, type, location and headline. Double-click opens the original source URL. Missing dates stay marked as undated; the UI does not fabricate event times.
-- Persistent keyword monitors use the existing NewsMonitorService / SQLite repository. They scan new RSS results and manually fetched geopolitics events, deduplicate match keys across restarts, and can send RSS alerts through the existing News Alert notification pipeline when that trigger is enabled in Settings. Geopolitics backfill matches are displayed but do not trigger push notifications.
+- Persistent keyword monitors use the existing NewsMonitorService / SQLite repository. They scan new RSS results and manually fetched geopolitics events, deduplicating exact normalized headline + UTC-day matches across providers and restarts. This is exact-title deduplication, not semantic near-duplicate detection. RSS alerts can use the existing News Alert notification pipeline when enabled in Settings; geopolitics backfill matches are displayed but do not trigger push notifications.
 - Enabled monitors trigger a 10-minute RSS refresh while the Research Workspace screen has been materialized and the app is running. Monitoring does not run after the app exits.
 - Research starters and saved natural-language questions populate AI Chat as drafts. Saved prompts persist in Settings; the user must press SEND. A deterministic keyword planner adds candidate source guidance (including credential, credit and coverage limits) to a draft. It does not execute connectors itself. Existing Economics, Geopolitics, Maritime, Relationship Map and other screens remain available as specialist modules.
 
@@ -125,11 +125,11 @@ Do not download a model or select a model size until the machine's unified memor
 - [x] Save and reopen reusable natural-language research questions locally; reopening creates a draft and does not send it.
 - [ ] Replace keyword-only source planning with tested intent-to-connector routing and structured citations from actual tool results.
 - [x] Add persistent RSS keyword monitors, deduplicated matches and an app-running 10-minute refresh while the workspace is materialized.
-- [x] Evaluate manually fetched geopolitics events against the existing keyword monitor rules; use persistent deduplication without automatically polling the credit-metered endpoint.
+- [x] Evaluate manually fetched geopolitics events against the existing keyword monitor rules; exact normalized headline/day deduplication applies across RSS and geopolitics sources without automatically polling the credit-metered endpoint.
 - [ ] Add macro and maritime alert rules, saved monitor schedules and cross-provider near-duplicate detection; keep credential- and credit-metered sources user-triggered.
 
 ### Phase 5 — Quality and release
-- [x] Add a macOS Apple Silicon build/test workflow and a deterministic research-query planner unit test.
+- [x] Add a macOS Apple Silicon build/test workflow, deterministic research-query planner tests and exact cross-provider alert-deduplication tests.
 - [ ] Add repeatable fixtures and connector contract tests for World Bank, Comtrade, HDX and Geopolitics result parsing.
 - Test stale, missing, rate-limited and malformed upstream responses.
 - Verify no research workflow can call live order, wallet-signing or transfer paths.
