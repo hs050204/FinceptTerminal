@@ -974,6 +974,7 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
                 {"panel_crypto", {"Crypto Trading", "crypto_trading"}},
                 {"panel_equity", {"Equity Trading", "equity_trading"}},
                 {"panel_algo", {"Algo Trading", "algo_trading"}},
+                {"panel_research_workspace", {"Research Workspace", "research_workspace"}},
                 {"panel_research", {"Equity Research", "equity_research"}},
                 {"panel_economics", {"Economics", "economics"}},
                 {"panel_geopolitics", {"Geopolitics", "geopolitics"}},
@@ -1003,6 +1004,7 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
                 {"perspective_equity", {"equity_trading", "watchlist"}},
                 {"perspective_algo", {"algo_trading", "backtesting"}},
                 // Research
+                {"perspective_research_workspace", {"research_workspace"}},
                 {"perspective_research", {"equity_research", "markets", "screener", "news"}},
                 {"perspective_derivatives", {"derivatives", "surface_analytics"}},
                 {"perspective_fno", {"fno", "surface_analytics", "equity_trading"}},
@@ -1322,16 +1324,16 @@ WindowFrame::WindowFrame(int window_id, QWidget* parent, const WindowId& adopted
         if (!dock_restored && adopted_uuid.is_null()) {
             // Defer navigation so the window can paint its chrome (toolbar,
             // tab bar, status bar) before the first screen factory runs.
-            // DashboardScreen construction can take 200-500ms; without this
-            // the user sees a blank frame for that entire duration.
+            // The first Research Workspace paint should appear before any heavy
+            // research screen is materialised.
             // Skip it when something has already been opened in the meantime —
             // e.g. a panel torn off / moved into this brand-new window — so the
             // user doesn't get an unrequested Dashboard tiled next to it.
             QTimer::singleShot(0, this, [this]() {
                 if (dock_router_->current_screen_id().isEmpty())
-                    dock_router_->navigate("dashboard");
+                    dock_router_->navigate("research_workspace");
             });
-            LOG_DEBUG("WindowFrame", "Deferred default dashboard navigate to after first paint");
+            LOG_DEBUG("WindowFrame", "Deferred default Research Workspace navigate to after first paint");
         } else if (!dock_restored) {
             LOG_DEBUG("WindowFrame", QString("Deferring default navigate — frame spawned with adopted uuid %1 "
                                             "(apply_layout will populate)")
