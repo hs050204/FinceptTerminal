@@ -236,6 +236,22 @@ ok
 # ── Step 7: Build ───────────────────────────────────────────
 echo "[7/7] Compiling..."
 cmake --build --preset "$PRESET" || fail "Build failed. See error above."
+
+# macdeployqt ad-hoc signs the bundle, but the POST_BUILD steps above may add
+# resources or helper binaries after that signature is created. Re-sign the
+# complete bundle only after every deployment/copy step, then verify it before
+# the user launches it. This is a local ad-hoc signature, not a Developer ID
+# signature for distribution or notarization.
+if [ "$PLATFORM" = "macos" ]; then
+    APP_BUNDLE="$APP_DIR/build/$PRESET/FinceptTerminal.app"
+    [ -d "$APP_BUNDLE" ] || fail "Built macOS app bundle not found at $APP_BUNDLE"
+    command -v codesign &>/dev/null || fail "codesign not found. Install Xcode Command Line Tools."
+    echo "  Re-signing macOS app bundle (ad-hoc)..."
+    codesign --force --deep --strict --sign - --timestamp=none "$APP_BUNDLE" \
+        || fail "Ad-hoc code signing failed."
+    codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE" \
+        || fail "Code-signature verification failed."
+fi
 ok
 
 # ── Done ────────────────────────────────────────────────────
