@@ -658,8 +658,9 @@ void ResearchWorkspaceScreen::build_monitoring_panel(QVBoxLayout* page_layout) {
     monitor_refresh_button_->setObjectName(QStringLiteral("researchSecondary"));
     monitor_refresh_button_->setCursor(Qt::PointingHandCursor);
     connect(monitor_refresh_button_, &QPushButton::clicked, this, [this]() {
-        refresh_dossier_news(true);
-        if (active_entity_.isEmpty())
+        if (!active_entity_.isEmpty())
+            refresh_dossier_news(true);
+        else
             refresh_monitoring();
     });
     monitor_actions->addWidget(monitor_refresh_button_);
