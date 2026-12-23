@@ -59,10 +59,10 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
 
     header->addLayout(heading_col, 1);
 
-    auto* policy = new QLabel(tr("LOCAL PAPER TRADING ONLY"), page);
+    auto* policy = new QLabel(tr("PAPER-ONLY POLICY · VERIFY"), page);
     policy->setObjectName(QStringLiteral("researchPolicy"));
     policy->setAlignment(Qt::AlignCenter);
-    policy->setToolTip(tr("This fork blocks live order execution, wallet signing and fund transfers."));
+    policy->setToolTip(tr("Live order, wallet-signing and fund-transfer paths are blocked in this fork. Complete the manual verification checklist before relying on the restriction."));
     header->addWidget(policy, 0, Qt::AlignTop);
     page_layout->addLayout(header);
 
@@ -148,7 +148,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     country_row->setSpacing(8);
     country_edit_ = new QLineEdit(country_panel);
     country_edit_->setObjectName(QStringLiteral("researchLookup"));
-    country_edit_->setPlaceholderText(tr("e.g. India, Taiwan, Red Sea"));
+    country_edit_->setPlaceholderText(tr("e.g. India, Taiwan, United States"));
     connect(country_edit_, &QLineEdit::returnPressed, this, &ResearchWorkspaceScreen::open_country);
     country_row->addWidget(country_edit_, 1);
     auto* country_button = new QPushButton(tr("OPEN COUNTRY RISK"), country_panel);
@@ -367,9 +367,21 @@ void ResearchWorkspaceScreen::open_country() {
 }
 
 void ResearchWorkspaceScreen::draft_in_ai_chat() {
-    const QString prompt = prompt_edit_ ? prompt_edit_->toPlainText().trimmed() : QString();
-    if (prompt.isEmpty())
+    const QString question = prompt_edit_ ? prompt_edit_->toPlainText().trimmed() : QString();
+    if (question.isEmpty())
         return;
+
+    // Research-mode instructions travel with the draft, not as hidden system
+    // policy. The selected model can use only the tools and sources configured
+    // by the user. The AI Chat send button remains an explicit user action.
+    const QString prompt =
+        tr("RESEARCH MODE\n"
+           "Answer as a source-disciplined research analyst. Use relevant read-only tools and connectors that are enabled in this chat; "
+           "do not attempt trading, transactions, wallet signing, fund transfers or other external mutations. "
+           "Cite sources for material factual claims and give publication/observation dates when available. "
+           "Separate verified facts, estimates and analytical inference. State the geographic, historical and provider coverage, "
+           "data freshness, missing information and access limitations. Do not invent values or sources.\n\n"
+           "RESEARCH QUESTION\n%1").arg(question);
     open_route(QStringLiteral("ai_chat"), QStringLiteral("research_prompt"), prompt);
 }
 
