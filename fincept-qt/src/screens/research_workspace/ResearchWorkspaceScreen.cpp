@@ -1107,6 +1107,103 @@ void ResearchWorkspaceScreen::open_timeline_link(int row, int) {
         QDesktopServices::openUrl(QUrl(url));
 }
 
+void ResearchWorkspaceScreen::save_current_query() {
+    const QString query = prompt_edit_ ? prompt_edit_->toPlainText().trimmed() : QString();
+    if (query.isEmpty()) {
+        if (monitor_status_)
+            monitor_status_->setText(tr("Enter a research question before saving it."));
+        return;
+    }
+    if (query.size() > 5000) {
+        if (monitor_status_)
+            monitor_status_->setText(tr("Saved research questions are limited to 5,000 characters."));
+        return;
+    }
+    if (!saved_queries_storage_ready_) {
+        if (monitor_status_)
+            monitor_status_->setText(tr("Saved query storage is unavailable. Existing settings were not overwritten."));
+        return;
+    }
+    for (const QString& saved : saved_research_queries_) {
+        if (saved.compare(query, Qt::CaseInsensitive) == 0) {
+            if (monitor_status_)
+                monitor_status_->setText(tr("That research question is already saved."));
+            return;
+        }
+    }
+
+    saved_research_queries_.append(query);
+    while (saved_research_queries_.size() > 25)
+        saved_research_queries_.removeFirst();
+    persist_saved_queries();
+    refresh_saved_queries();
+    if (monitor_status_)
+        monitor_status_->setText(tr("Research question saved locally."));
+}
+
+void ResearchWorkspaceScreen::persist_saved_queries() {
+    if (!saved_queries_storage_ready_)
+        return;
+    QJsonArray values;
+    for (const QString& query : saved_research_queries_)
+        values.append(query);
+    const auto saved = SettingsRepository::instance().set(
+        QStringLiteral("research_workspace.saved_queries"),
+        QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact)),
+        QStringLiteral("research"));
+    if (saved.is_err()) {
+        saved_queries_storage_ready_ = false;
+        if (monitor_status_)
+            monitor_status_->setText(tr("Could not save research questions. Further writes were paused to protect existing settings."));
+    }
+}
+
+void ResearchWorkspaceScreen::refresh_saved_queries() {
+    if (!saved_queries_table_)
+        return;
+    saved_queries_table_->setRowCount(0);
+    for (const QString& query : saved_research_queries_) {
+        const int row = saved_queries_table_->rowCount();
+        saved_queries_table_->insertRow(row);
+        auto* item = new QTableWidgetItem(query.size() > 180 ? query.left(177) + QStringLiteral("…") : query);
+        item->setToolTip(query);
+        saved_queries_table_->setItem(row, 0, item);
+
+        auto* actions = new QWidget(saved_queries_table_);
+        auto* action_layout = new QHBoxLayout(actions);
+        action_layout->setContentsMargins(3, 2, 3, 2);
+        action_layout->setSpacing(5);
+        auto* draft = new QPushButton(tr("DRAFT"), actions);
+        draft->setObjectName(QStringLiteral("researchSecondary"));
+        draft->setCursor(Qt::PointingHandCursor);
+        connect(draft, &QPushButton::clicked, this, [this, query]() { run_saved_query(query); });
+        action_layout->addWidget(draft);
+
+        auto* remove = new QPushButton(tr("REMOVE"), actions);
+        remove->setObjectName(QStringLiteral("researchSecondary"));
+        remove->setCursor(Qt::PointingHandCursor);
+        connect(remove, &QPushButton::clicked, this, [this, query]() { delete_saved_query(query); });
+        action_layout->addWidget(remove);
+        saved_queries_table_->setCellWidget(row, 1, actions);
+    }
+    saved_queries_table_->resizeRowsToContents();
+}
+
+void ResearchWorkspaceScreen::run_saved_query(const QString& query) {
+    if (!prompt_edit_ || query.trimmed().isEmpty())
+        return;
+    prompt_edit_->setPlainText(query);
+    if (workspace_tabs_)
+        workspace_tabs_->setCurrentIndex(0);
+    draft_in_ai_chat(); // Opens an editable AI Chat draft; it never presses SEND.
+}
+
+void ResearchWorkspaceScreen::delete_saved_query(const QString& query) {
+    saved_research_queries_.removeAll(query);
+    persist_saved_queries();
+    refresh_saved_queries();
+}
+
 void ResearchWorkspaceScreen::refresh_monitor_table() {
     if (!monitor_table_)
         return;
