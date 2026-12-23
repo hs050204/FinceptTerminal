@@ -75,7 +75,7 @@ struct ResearchQueryPlan final {
                                "AIS bounding box."));
         }
         if (has_any({"market", "price", "index", "crypto", "bitcoin", "bond", "funding",
-                     "open interest", "exchange rate", "commodity"})) {
+                     "open interest", "exchange rate", "commodity", "commodit", "energy", "oil", "gas"})) {
             add(QStringLiteral("Markets"),
                 QStringLiteral("Use the relevant market/venue connector. State venue, instrument, currency, observation time "
                                "and delay; call a quote real-time only when its source confirms that."));
