@@ -1,0 +1,50 @@
+name: Research fork — macOS build and tests
+
+on:
+  push:
+    branches:
+      - work/research-intelligence
+    paths:
+      - "fincept-qt/src/**"
+      - "fincept-qt/tests/**"
+      - "fincept-qt/resources/**"
+      - "fincept-qt/scripts/**"
+      - "fincept-qt/CMakeLists.txt"
+      - "fincept-qt/CMakePresets.json"
+      - "setup.sh"
+      - ".github/workflows/research-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: macOS Apple Silicon build and unit tests
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build Research app bundle
+        run: ./setup.sh --ci
+
+      - name: Configure Qt unit tests
+        working-directory: fincept-qt
+        run: cmake --preset macos-release -DFINCEPT_BUILD_TESTS=ON
+
+      - name: Build all unit-test targets
+        working-directory: fincept-qt
+        run: cmake --build --preset macos-release --target fincept_unit_tests --parallel 4
+
+      - name: Run unit tests
+        working-directory: fincept-qt
+        run: ctest --test-dir build/macos-release --output-on-failure --parallel 4
