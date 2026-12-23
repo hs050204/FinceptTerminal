@@ -107,9 +107,8 @@ class SolanaRpcClient : public QObject {
     /// before forwarding to the wallet for signing.
     void get_latest_blockhash(LatestBlockhashCallback callback);
 
-    /// `sendTransaction` with a base64-encoded signed transaction.
-    /// Returns the transaction signature (base58). The caller is responsible
-    /// for polling `get_signature_statuses` to confirm landing.
+    /// Disabled in this paper-only fork. Returns a `paper_only_policy`
+    /// error and never calls the Solana `sendTransaction` RPC method.
     void send_transaction(const QString& tx_base64, std::function<void(Result<QString>)> callback);
 
     /// `getSignatureStatuses` — batched. Order of `out` matches `signatures`.
