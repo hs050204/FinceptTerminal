@@ -1003,6 +1003,8 @@ void ResearchWorkspaceScreen::on_geopolitics_events(const services::geo::EventsP
         timeline_items_.append(item);
     }
 
+    process_monitor_events(page.events);
+
     dossier_geo_button_->setEnabled(true);
     dossier_status_->setText(tr("%1 geopolitics events returned (page %2 of %3). Credits used: %4; balance reported: %5.")
                                   .arg(page.events.size())
@@ -1191,6 +1193,74 @@ void ResearchWorkspaceScreen::process_monitor_articles(const QVector<services::N
             alerted_keys_.remove(oldest);
         }
         persist_alert_keys();
+    }
+}
+
+void ResearchWorkspaceScreen::process_monitor_events(
+    const QVector<services::geo::NewsEvent>& events) {
+    if (events.isEmpty())
+        return;
+
+    QVector<services::NewsArticle> articles;
+    articles.reserve(events.size());
+    for (const auto& event : events) {
+        services::NewsArticle article;
+        const QString identity = event.url.isEmpty()
+                                     ? event.extracted_date + QLatin1Char('|') + event.title +
+                                           QLatin1Char('|') + event.country
+                                     : event.url;
+        article.id = QStringLiteral("geo-event:") + identity;
+        article.headline = event.title;
+        article.summary = services::geo::pretty_category(event.event_category);
+        article.category = article.summary;
+        article.source = event.source;
+        article.region = QStringList{event.city, event.country}
+                             .filter(QRegularExpression(QStringLiteral("\\S+")))
+                             .join(QStringLiteral(", "));
+        article.link = event.url;
+        article.time = event.extracted_date;
+
+        const QDateTime extracted =
+            QDateTime::fromString(event.extracted_date, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        const QDateTime created = QDateTime::fromString(event.created_at, Qt::ISODate);
+        const QDateTime when = extracted.isValid() ? extracted : created;
+        article.sort_ts = when.isValid() ? when.toSecsSinceEpoch() : 0;
+        // The conflict feed does not expose the same calibrated market-impact
+        // score as RSS, so retain the NewsArticle default rather than inventing one.
+        articles.append(article);
+    }
+
+    const auto monitors = services::NewsMonitorService::instance().get_monitors();
+    const auto matches = services::NewsMonitorService::instance().scan_monitors(monitors, articles);
+    bool changed = false;
+    int match_count = 0;
+    for (const auto& monitor : monitors) {
+        for (const auto& article : matches.value(monitor.id)) {
+            if (article.id.isEmpty())
+                continue;
+            const QString key = monitor.id + QLatin1Char('|') + article.id;
+            if (alerted_keys_.contains(key))
+                continue;
+            alerted_keys_.insert(key);
+            alerted_key_order_.append(key);
+            changed = true;
+            ++match_count;
+            add_monitor_alert(monitor, article);
+        }
+    }
+
+    if (changed) {
+        while (alerted_key_order_.size() > 2000) {
+            const QString oldest = alerted_key_order_.takeFirst();
+            alerted_keys_.remove(oldest);
+        }
+        persist_alert_keys();
+    }
+    if (match_count > 0 && monitor_status_) {
+        monitor_status_->setText(
+            tr("%1 new geopolitics matches added from the manually fetched event feed. "
+               "These matches do not trigger push notifications.")
+                .arg(match_count));
     }
 }
 
