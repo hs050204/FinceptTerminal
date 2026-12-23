@@ -1,6 +1,7 @@
 #include "screens/research_workspace/ResearchWorkspaceScreen.h"
 
 #include "core/events/EventBus.h"
+#include "services/company_snapshot/CompanySnapshotService.h"
 #include "ui/theme/Theme.h"
 #include "ui/theme/ThemeManager.h"
 
@@ -9,12 +10,45 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QPair>
 #include <QScrollArea>
 #include <QVector>
+#include <cmath>
 #include <QVBoxLayout>
+
+namespace {
+
+QString research_amount(double value, const QString& currency, bool compact) {
+    if (!std::isfinite(value))
+        return QStringLiteral("—");
+
+    double shown = value;
+    QString suffix;
+    if (compact) {
+        const double magnitude = std::fabs(value);
+        if (magnitude >= 1.0e12) {
+            shown /= 1.0e12;
+            suffix = QStringLiteral("T");
+        } else if (magnitude >= 1.0e9) {
+            shown /= 1.0e9;
+            suffix = QStringLiteral("B");
+        } else if (magnitude >= 1.0e6) {
+            shown /= 1.0e6;
+            suffix = QStringLiteral("M");
+        } else if (magnitude >= 1.0e3) {
+            shown /= 1.0e3;
+            suffix = QStringLiteral("K");
+        }
+    }
+    const QString number = QLocale().toString(shown, 'f', compact ? 1 : 2);
+    const QString unit = currency.trimmed();
+    return (unit.isEmpty() ? QString() : unit + QLatin1Char(' ')) + number + suffix;
+}
+
+} // namespace
 
 namespace fincept::screens {
 
@@ -128,11 +162,16 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     company_edit_->setPlaceholderText(tr("e.g. RELIANCE.NS, AAPL, MSFT"));
     connect(company_edit_, &QLineEdit::returnPressed, this, &ResearchWorkspaceScreen::open_company);
     company_row->addWidget(company_edit_, 1);
-    auto* company_button = new QPushButton(tr("OPEN DOSSIER"), company_panel);
-    company_button->setObjectName(QStringLiteral("researchSecondary"));
-    company_button->setCursor(Qt::PointingHandCursor);
-    connect(company_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_company);
-    company_row->addWidget(company_button);
+    company_fetch_button_ = new QPushButton(tr("FETCH SNAPSHOT"), company_panel);
+    company_fetch_button_->setObjectName(QStringLiteral("researchSecondary"));
+    company_fetch_button_->setCursor(Qt::PointingHandCursor);
+    connect(company_fetch_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_company);
+    company_row->addWidget(company_fetch_button_);
+    auto* company_research_button = new QPushButton(tr("FULL RESEARCH"), company_panel);
+    company_research_button->setObjectName(QStringLiteral("researchSecondary"));
+    company_research_button->setCursor(Qt::PointingHandCursor);
+    connect(company_research_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_company_research);
+    company_row->addWidget(company_research_button);
     company_layout->addLayout(company_row);
     lookup_grid->addWidget(company_panel, 0, 0);
 
@@ -159,6 +198,63 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     country_layout->addLayout(country_row);
     lookup_grid->addWidget(country_panel, 0, 1);
     page_layout->addLayout(lookup_grid);
+
+    // ── Company snapshot (explicitly fetched by the user) ────────────────────
+    company_snapshot_panel_ = new QFrame(page);
+    company_snapshot_panel_->setObjectName(QStringLiteral("researchPanel"));
+    auto* snapshot_layout = new QVBoxLayout(company_snapshot_panel_);
+    snapshot_layout->setContentsMargins(16, 13, 16, 14);
+    snapshot_layout->setSpacing(7);
+
+    company_snapshot_name_ = new QLabel(tr("Company snapshot"), company_snapshot_panel_);
+    company_snapshot_name_->setObjectName(QStringLiteral("researchSectionTitle"));
+    snapshot_layout->addWidget(company_snapshot_name_);
+
+    company_snapshot_caption_ = new QLabel(company_snapshot_panel_);
+    company_snapshot_caption_->setObjectName(QStringLiteral("researchMuted"));
+    company_snapshot_caption_->setWordWrap(true);
+    snapshot_layout->addWidget(company_snapshot_caption_);
+
+    auto* snapshot_grid = new QGridLayout;
+    snapshot_grid->setContentsMargins(0, 2, 0, 0);
+    snapshot_grid->setHorizontalSpacing(10);
+    snapshot_grid->setVerticalSpacing(8);
+
+    const QVector<QPair<QString, QString>> metric_titles = {
+        {tr("SHARE PRICE"), tr("Price")},
+        {tr("MARKET CAPITALISATION"), tr("Market cap")},
+        {tr("ENTERPRISE VALUE"), tr("Enterprise value")},
+        {tr("REVENUE · LTM"), tr("Revenue")},
+        {tr("EBITDA · LTM"), tr("EBITDA")},
+        {tr("NET INCOME · LTM"), tr("Net income")},
+        {tr("TOTAL DEBT"), tr("Total debt")},
+        {tr("CASH"), tr("Cash")}
+    };
+    for (int i = 0; i < metric_titles.size(); ++i) {
+        auto* tile = new QFrame(company_snapshot_panel_);
+        tile->setObjectName(QStringLiteral("researchMetricCard"));
+        auto* tile_layout = new QVBoxLayout(tile);
+        tile_layout->setContentsMargins(10, 8, 10, 8);
+        tile_layout->setSpacing(3);
+
+        auto* label = new QLabel(metric_titles.at(i).first, tile);
+        label->setObjectName(QStringLiteral("researchMetricLabel"));
+        tile_layout->addWidget(label);
+
+        auto* value = new QLabel(QStringLiteral("—"), tile);
+        value->setObjectName(QStringLiteral("researchMetricValue"));
+        tile_layout->addWidget(value);
+        company_metric_values_.append(value);
+        snapshot_grid->addWidget(tile, i / 4, i % 4);
+    }
+    snapshot_layout->addLayout(snapshot_grid);
+
+    company_snapshot_status_ = new QLabel(company_snapshot_panel_);
+    company_snapshot_status_->setObjectName(QStringLiteral("researchSnapshotStatus"));
+    company_snapshot_status_->setWordWrap(true);
+    snapshot_layout->addWidget(company_snapshot_status_);
+    company_snapshot_panel_->hide();
+    page_layout->addWidget(company_snapshot_panel_);
 
     // ── Existing research modules ────────────────────────────────────────────
     auto* modules_panel = new QFrame(page);
@@ -347,6 +443,77 @@ void ResearchWorkspaceScreen::open_route(const QString& screen_id, const QString
 }
 
 void ResearchWorkspaceScreen::open_company() {
+    const QString symbol = company_edit_ ? company_edit_->text().trimmed() : QString();
+    if (symbol.isEmpty() || !company_snapshot_panel_ || !company_fetch_button_)
+        return;
+
+    company_requested_symbol_ = symbol.toUpper();
+    const quint64 request_serial = ++company_request_serial_;
+    company_snapshot_panel_->show();
+    company_snapshot_name_->setText(company_requested_symbol_);
+    company_snapshot_caption_->setText(tr("Yahoo Finance snapshot with SEC EDGAR fallback for US filers."));
+    company_snapshot_status_->setText(tr("Fetching company information and financial statements…"));
+    for (QLabel* value : company_metric_values_)
+        value->setText(QStringLiteral("…"));
+    company_fetch_button_->setEnabled(false);
+    company_fetch_button_->setText(tr("FETCHING…"));
+
+    services::CompanySnapshotService::instance().fetch(
+        company_requested_symbol_, this,
+        [this, request_serial](const services::CompanySnapshot& snapshot) {
+            // A slow response for a previously-entered ticker must not replace
+            // the newer company the user is currently looking up.
+            if (request_serial != company_request_serial_)
+                return;
+            company_fetch_button_->setEnabled(true);
+            company_fetch_button_->setText(tr("REFRESH SNAPSHOT"));
+
+            const QString display_name = snapshot.name.isEmpty() ? snapshot.symbol : snapshot.name;
+            company_snapshot_name_->setText(display_name + QStringLiteral("  ·  ") + snapshot.symbol);
+            company_snapshot_caption_->setText(snapshot.caption());
+
+            static const char* const kFields[] = {
+                services::CompanySnapshot::kPrice,
+                services::CompanySnapshot::kMarketCap,
+                services::CompanySnapshot::kEnterpriseValue,
+                services::CompanySnapshot::kRevenue,
+                services::CompanySnapshot::kEbitda,
+                services::CompanySnapshot::kNetIncome,
+                services::CompanySnapshot::kTotalDebt,
+                services::CompanySnapshot::kCash
+            };
+            for (int i = 0; i < company_metric_values_.size(); ++i) {
+                QString value = QStringLiteral("—");
+                const char* field = kFields[i];
+                if (snapshot.has(field)) {
+                    const bool price = i == 0;
+                    const bool statements = i >= 3;
+                    const QString currency = statements ? snapshot.financial_currency : snapshot.currency;
+                    value = research_amount(snapshot.value(field), currency, !price);
+                }
+                company_metric_values_.at(i)->setText(value);
+            }
+
+            if (!snapshot.ok) {
+                company_snapshot_status_->setText(
+                    snapshot.error.isEmpty() ? tr("No usable company data was returned.") : snapshot.error);
+                return;
+            }
+
+            QStringList status_parts;
+            if (!snapshot.missing.isEmpty())
+                status_parts << tr("Unavailable from configured sources: %1").arg(snapshot.missing_labels().join(", "));
+            for (const QString& note : snapshot.notes)
+                status_parts << note;
+            if (snapshot.from_cache)
+                status_parts << tr("Cached snapshot");
+            company_snapshot_status_->setText(status_parts.isEmpty()
+                                                   ? tr("Snapshot loaded. Figures are provider-reported, not estimates.")
+                                                   : status_parts.join(QStringLiteral("  ·  ")));
+        });
+}
+
+void ResearchWorkspaceScreen::open_company_research() {
     const QString symbol = company_edit_ ? company_edit_->text().trimmed() : QString();
     if (symbol.isEmpty())
         return;
