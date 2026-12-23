@@ -217,60 +217,13 @@ void WalletService::force_balance_refresh() {
 
 void WalletService::sign_and_send(const QString& tx_base64, const QString& dialog_title, const QString& dialog_lede,
                                   QWidget* parent, std::function<void(Result<QString>)> cb) {
-    if (tx_base64.isEmpty()) {
-        if (cb)
-            cb(Result<QString>::err("empty_tx"));
-        return;
-    }
-    if (!state_.is_connected()) {
-        if (cb)
-            cb(Result<QString>::err("not_connected"));
-        return;
-    }
-
-    auto* dlg = new SignTransactionDialog(tx_base64, dialog_title, dialog_lede, parent);
-    dlg->setAttribute(Qt::WA_DeleteOnClose);
-
-    QPointer<SignTransactionDialog> guard = dlg;
-    connect(dlg, &QDialog::accepted, this, [this, guard, cb]() {
-        if (!cb || !guard)
-            return;
-        const QString result = guard->signature();
-
-        // resources/wallet/swap.html has two outcomes. A wallet that exposes
-        // signAndSendTransaction broadcasts the tx itself and the page posts the
-        // base58 signature. A wallet that only exposes signTransaction cannot
-        // broadcast, so the page posts "BYTES:<base64 signed tx>" and leaves the
-        // forwarding to us ("caller forwards via RPC" in the page source). Nothing
-        // in the C++ side handled that prefix, so the raw "BYTES:…" string was
-        // handed back as if it were a signature: callers polled
-        // getSignatureStatuses with it for a minute and reported a timeout while
-        // the signed transaction was never sent.
-        static const QString kSignedBytesPrefix = QStringLiteral("BYTES:");
-        if (!result.startsWith(kSignedBytesPrefix)) {
-            cb(Result<QString>::ok(result));
-            return;
-        }
-        const QString signed_b64 = result.mid(kSignedBytesPrefix.size());
-        if (signed_b64.isEmpty()) {
-            cb(Result<QString>::err("empty_signed_tx"));
-            return;
-        }
-        LOG_INFO("WalletService", "wallet returned a signed transaction without sending — broadcasting via RPC");
-        auto* rpc = new SolanaRpcClient(this);
-        rpc->reload_endpoint();
-        rpc->send_transaction(signed_b64, [rpc, cb](Result<QString> sent) {
-            rpc->deleteLater();
-            cb(std::move(sent));
-        });
-    });
-    connect(dlg, &QDialog::rejected, this, [guard, cb]() {
-        if (!cb || !guard)
-            return;
-        const auto reason = guard->failure_reason();
-        cb(Result<QString>::err(reason.isEmpty() ? std::string("rejected") : reason.toStdString()));
-    });
-    dlg->open();
+    Q_UNUSED(tx_base64);
+    Q_UNUSED(dialog_title);
+    Q_UNUSED(dialog_lede);
+    Q_UNUSED(parent);
+    if (cb)
+        cb(Result<QString>::err(
+            "paper_only_policy: wallet transaction signing and broadcasting are disabled in this build"));
 }
 
 } // namespace fincept::wallet
