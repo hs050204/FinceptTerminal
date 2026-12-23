@@ -734,7 +734,7 @@ jobs:
           retention-days: 30
 
 # ═════════════════════════════════════════════════════════════════════════════
-# JOB 2 — Linux x64 .deb (bundled Qt under /opt/fincept-terminal-community)
+# JOB 2 — Linux x64 .deb (bundled Qt under /opt/fincept-terminal-research)
 #
 # Linux ships the Flatpak (JOB 4, the main Linux package) and this .deb. The
 # AppImage, the .rpm and the Linux IFW wizard are no longer built: Fedora,
@@ -917,9 +917,9 @@ jobs:
           # linuxdeploy does not finish without a desktop entry and an icon. Only
           # usr/ goes into the package, which installs its own copies of both.
           install -m 644 packaging/linux/fincept-terminal.desktop \
-            "${APPDIR}/usr/share/applications/fincept-terminal-community.desktop"
+            "${APPDIR}/usr/share/applications/fincept-terminal-research.desktop"
           install -m 644 resources/fincept.png \
-            "${APPDIR}/usr/share/icons/hicolor/256x256/apps/fincept-terminal-community.png"
+            "${APPDIR}/usr/share/icons/hicolor/256x256/apps/fincept-terminal-research.png"
 
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
@@ -943,12 +943,12 @@ jobs:
           export EXTRA_QT_MODULES="waylandcompositor"
 
           ./linuxdeploy-x86_64.AppImage --appdir "${APPDIR}" --plugin qt \
-            --desktop-file "${APPDIR}/usr/share/applications/fincept-terminal-community.desktop" \
-            --icon-file "${APPDIR}/usr/share/icons/hicolor/256x256/apps/fincept-terminal-community.png"
+            --desktop-file "${APPDIR}/usr/share/applications/fincept-terminal-research.desktop" \
+            --icon-file "${APPDIR}/usr/share/icons/hicolor/256x256/apps/fincept-terminal-research.png"
 
       # ── Stage and check the package tree (#415) ───────────────────────────
-      #   /opt/fincept-terminal-community/      the bundle (bin/ lib/ plugins/ libexec/ resources/ ...)
-      #   /usr/bin/fincept-terminal-community   symlink to bin/FinceptTerminal — no wrapper, no
+      #   /opt/fincept-terminal-research/      the bundle (bin/ lib/ plugins/ libexec/ resources/ ...)
+      #   /usr/bin/fincept-terminal-research   symlink to bin/FinceptTerminal — no wrapper, no
       #       LD_LIBRARY_PATH: libraries resolve through each ELF's $ORIGIN RUNPATH and plugins
       #       through bin/qt.conf, so nothing leaks into the managed Python, yt-dlp or the other
       #       programs the terminal starts
@@ -971,8 +971,8 @@ jobs:
         working-directory: fincept-qt
         run: |
           set -euo pipefail
-          PREFIX="/opt/fincept-terminal-community"
-          LAUNCHER="fincept-terminal-community"
+          PREFIX="/opt/fincept-terminal-research"
+          LAUNCHER="fincept-terminal-research"
           ROOT="${PWD}/build/pkg-root"
           DEST="${ROOT}${PREFIX}"
           die() { echo "::error::$*"; exit 1; }
@@ -1035,7 +1035,7 @@ jobs:
           # AppStream file named after its component id; the command on $PATH is the launcher.
           sed "s|<binary>FinceptTerminal</binary>|<binary>${LAUNCHER}</binary>|" \
             packaging/linux/fincept-terminal.appdata.xml \
-            >"${ROOT}/usr/share/metainfo/com.fincept.terminal.community.metainfo.xml"
+            >"${ROOT}/usr/share/metainfo/com.fincept.terminal.research.metainfo.xml"
           for s in 16 24 32 48 64 128 256; do
             install -d -m 755 "${ROOT}/usr/share/icons/hicolor/${s}x${s}/apps"
             convert resources/fincept.png -resize "${s}x${s}" -background none -gravity center \
@@ -1048,7 +1048,7 @@ jobs:
           DOC="${ROOT}/usr/share/doc/${LAUNCHER}"
           install -d -m 755 "${DOC}"
           {
-            echo "Fincept Terminal Community (${LAUNCHER})"
+            echo "Fincept Terminal Research (${LAUNCHER})"
             echo "Copyright (C) Fincept Corporation <support@fincept.in>"
             echo "Source: https://github.com/Fincept-Corporation/FinceptTerminal"
             echo
@@ -1181,7 +1181,7 @@ jobs:
           echo "Depends: $(cat build/pkg-depends.txt)"
 
       # ── Build the .deb ────────────────────────────────────────────────────
-      # Package fincept-terminal-community (CMakeLists.txt "Edition identity"):
+      # Package fincept-terminal-research (CMakeLists.txt "Edition identity"):
       # the private build's package is fincept-terminal, and the two install
       # side by side (no shared path, no Conflicts/Replaces between them).
       - name: Build .deb package
@@ -1198,7 +1198,7 @@ jobs:
               | xargs -0 md5sum ) >"${DEB_ROOT}/DEBIAN/md5sums"
           INSTALLED_SIZE="$(du -sk --apparent-size --exclude=DEBIAN "${DEB_ROOT}" | cut -f1)"
           {
-            echo "Package: fincept-terminal-community"
+            echo "Package: fincept-terminal-research"
             echo "Version: ${VERSION}"
             echo "Architecture: amd64"
             echo "Maintainer: Fincept Corporation <support@fincept.in>"
@@ -1215,7 +1215,7 @@ jobs:
             echo "Description: Professional financial intelligence terminal"
             echo " Native C++20 desktop terminal with real-time market data, AI analytics,"
             echo " multi-broker trading, portfolio management and 1300+ Python analytics"
-            echo " scripts. Qt 6.8 is bundled under /opt/fincept-terminal-community."
+            echo " scripts. Qt 6.8 is bundled under /opt/fincept-terminal-research."
           } >"${DEB_ROOT}/DEBIAN/control"
           chmod 644 "${DEB_ROOT}/DEBIAN/control" "${DEB_ROOT}/DEBIAN/md5sums"
           cat "${DEB_ROOT}/DEBIAN/control"
@@ -1302,9 +1302,9 @@ jobs:
           #!/bin/bash
           # Runs as root: in a clean container (MODE=container) or on the runner (MODE=host).
           set -uo pipefail
-          PKG=fincept-terminal-community
-          PREFIX=/opt/fincept-terminal-community
-          BIN=/usr/bin/fincept-terminal-community
+          PKG=fincept-terminal-research
+          PREFIX=/opt/fincept-terminal-research
+          BIN=/usr/bin/fincept-terminal-research
           LOGS=/tmp/deb-check
           FAIL=0
           export DEBIAN_FRONTEND=noninteractive
@@ -1345,7 +1345,7 @@ jobs:
           for s in 16 24 32 48 64 128 256; do
             [ -f "/usr/share/icons/hicolor/${s}x${s}/apps/${ICON}.png" ] || fail "icon ${s}x${s}/apps/${ICON}.png is missing"
           done
-          [ -f /usr/share/metainfo/com.fincept.terminal.community.metainfo.xml ] || fail "AppStream metainfo is missing"
+          [ -f /usr/share/metainfo/com.fincept.terminal.research.metainfo.xml ] || fail "AppStream metainfo is missing"
           echo "::endgroup::"
 
           echo "::group::Every ELF resolves on ${BASE} with LD_LIBRARY_PATH unset"
@@ -1518,7 +1518,7 @@ jobs:
           echo "::group::apt-get remove, then purge"
           apt-get remove -y "${PKG}" || fail "apt-get remove failed"
           for p in "${PREFIX}" "${BIN}" "/usr/share/applications/${PKG}.desktop" \
-                   /usr/share/metainfo/com.fincept.terminal.community.metainfo.xml "/etc/apparmor.d/${PKG}"; do
+                   /usr/share/metainfo/com.fincept.terminal.research.metainfo.xml "/etc/apparmor.d/${PKG}"; do
             if [ -e "${p}" ] || [ -L "${p}" ]; then fail "${p} is left after apt-get remove"; fi
           done
           if grep -q "^${PKG}" /sys/kernel/security/apparmor/profiles 2>/dev/null; then fail "the AppArmor profile is still loaded after remove"; fi
@@ -1769,7 +1769,7 @@ jobs:
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>CFBundleExecutable</key><string>FinceptTerminal</string>
-            <key>CFBundleIdentifier</key><string>com.fincept.terminal.community</string>
+            <key>CFBundleIdentifier</key><string>com.fincept.terminal.research</string>
             <key>CFBundleName</key><string>FinceptTerminal</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
@@ -2647,7 +2647,7 @@ jobs:
           # build's DMG also holds FinceptTerminal.app, and dragging either into
           # /Applications replaced the other. Renaming the bundle folder leaves its
           # signature and stapled ticket valid.
-          cp -R "dist/${{ env.APP_NAME }}.app" "${STAGING}/Fincept Terminal Community.app"
+          cp -R "dist/${{ env.APP_NAME }}.app" "${STAGING}/Fincept Terminal Research.app"
           # Symlink /Applications so users can drag the app across in the DMG.
           ln -s /Applications "${STAGING}/Applications"
           # Complete uninstaller beside the app (outside the signed bundle, so the
@@ -2655,7 +2655,7 @@ jobs:
           install -m 755 packaging/uninstall/uninstall.sh "${STAGING}/Uninstall Fincept Terminal.command"
 
           hdiutil create \
-            -volname "Fincept Terminal Community" \
+            -volname "Fincept Terminal Research" \
             -srcfolder "${STAGING}" \
             -ov -format UDZO \
             "build/${DMG_NAME}"
@@ -3137,7 +3137,7 @@ jobs:
             echo "::error::Flatpak payload is missing:${MISSING}"
             exit 1
           fi
-          for f in share/applications/fincept-terminal-community.desktop share/metainfo/fincept-terminal-community.appdata.xml; do
+          for f in share/applications/fincept-terminal-research.desktop share/metainfo/fincept-terminal-research.appdata.xml; do
             if [ -e "${FILES}/${f}" ]; then
               echo "::error::${f} is in the package — the manifest's cleanup list no longer removes the non-Flatpak duplicate"
               exit 1
