@@ -747,12 +747,10 @@ void DeploymentRunner::emit_order_signal(const AlgoOrderSignal& signal_in) {
     if (last_reject_ms_ > 0 && QDateTime::currentMSecsSinceEpoch() - last_reject_ms_ < kRunnerRejectBackoffMs)
         return;
 
-    // Stamp the deployment's mode so the engine routes paper→simulated-fill and
-    // live→broker. This is the single safety gate that stops a PAPER deployment
-    // from ever hitting a real broker, even though it carries a real account id
-    // (the account is its data source).
+    // This fork routes every generated order to the local simulator. The broker
+    // account attached to a deployment is only a market-data source.
     AlgoOrderSignal signal = signal_in;
-    signal.mode = deployment_.mode;
+    signal.mode = QStringLiteral("paper");
     signal.paper_portfolio_id = deployment_.paper_portfolio_id; // paper basket target
     if (signal.price <= 0)
         signal.price = position_mgr_->metrics().current_price;
