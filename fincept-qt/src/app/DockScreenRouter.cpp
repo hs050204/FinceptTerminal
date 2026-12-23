@@ -56,6 +56,7 @@ QString DockScreenRouter::title_for_id(const QString& id) {
     // rebuild the static map on every language switch.
     static const QHash<QString, const char*> titles = {
         {"dashboard", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Dashboard")},
+        {"research_workspace", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Research Workspace")},
         {"markets", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Markets")},
         {"crypto_trading", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Crypto Trading")},
         {"equity_trading", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Equity Trading")},
