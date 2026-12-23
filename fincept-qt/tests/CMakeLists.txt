@@ -105,6 +105,11 @@ endfunction()
 
 # ── Suites ───────────────────────────────────────────────────────────────────
 
+# Research query shortlist — deterministic, Qt Core-only prompt planning.
+fincept_add_test(tst_research_query_plan
+    tst_research_query_plan.cpp)
+
+
 # src/trading/brokers/BrokerModifyFields.h — header-only, zero app sources.
 fincept_add_test(tst_broker_modify_fields
     tst_broker_modify_fields.cpp)
