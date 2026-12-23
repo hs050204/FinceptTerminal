@@ -2,10 +2,26 @@
 
 #include "core/events/EventBus.h"
 #include "services/company_snapshot/CompanySnapshotService.h"
+#include "services/geopolitics/GeopoliticsService.h"
+#include "services/news/NewsMonitorService.h"
+#include "services/news/NewsService.h"
+#include "services/notifications/NotificationService.h"
+#include "storage/repositories/SettingsRepository.h"
 #include "ui/theme/Theme.h"
 #include "ui/theme/ThemeManager.h"
 
 #include <QFrame>
+#include <QAbstractItemView>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QPointer>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QTimer>
+#include <QUrl>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -256,6 +272,9 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     company_snapshot_panel_->hide();
     page_layout->addWidget(company_snapshot_panel_);
 
+    build_dossier_timeline(page_layout);
+    build_monitoring_panel(page_layout);
+
     // ── Existing research modules ────────────────────────────────────────────
     auto* modules_panel = new QFrame(page);
     modules_panel->setObjectName(QStringLiteral("researchPanel"));
@@ -365,6 +384,64 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     page_layout->addWidget(footer);
     page_layout->addStretch(1);
 
+
+    // One shared RSS fetch updates the dossier timeline and every enabled keyword monitor.
+    auto& news_service = services::NewsService::instance();
+    connect(&news_service, &services::NewsService::articles_updated, this,
+            [this](const QVector<services::NewsArticle>& articles) {
+                process_monitor_articles(articles, true);
+                if (!active_entity_.isEmpty())
+                    load_dossier_articles(articles);
+            });
+    connect(&news_service, &services::NewsService::articles_partial, this,
+            [this](const QVector<services::NewsArticle>& articles, int, int) {
+                // Partial RSS batches are useful for a fast timeline, but alerts are
+                // emitted only from the completed article set.
+                if (!active_entity_.isEmpty())
+                    load_dossier_articles(articles);
+            });
+
+    auto& geopolitics = services::geo::GeopoliticsService::instance();
+    connect(&geopolitics, &services::geo::GeopoliticsService::events_loaded,
+            this, &ResearchWorkspaceScreen::on_geopolitics_events);
+    connect(&geopolitics, &services::geo::GeopoliticsService::error_occurred,
+            this, [this](const QString& context, const QString& message) {
+                if (context == QLatin1String("events") && dossier_status_)
+                    dossier_status_->setText(tr("Geopolitics source unavailable: %1").arg(message));
+                if (context == QLatin1String("events") && dossier_geo_button_)
+                    dossier_geo_button_->setEnabled(true);
+            });
+
+    // Alert keys survive restarts, preventing old RSS stories from notifying again.
+    auto saved_alerts = SettingsRepository::instance().get(QStringLiteral("research_workspace.alerted_keys"));
+    if (saved_alerts.is_ok() && !saved_alerts.value().isEmpty()) {
+        const QJsonArray values = QJsonDocument::fromJson(saved_alerts.value().toUtf8()).array();
+        for (const auto& value : values) {
+            const QString key = value.toString();
+            if (key.isEmpty() || alerted_keys_.contains(key))
+                continue;
+            alerted_keys_.insert(key);
+            alerted_key_order_.append(key);
+        }
+    }
+
+    QPointer<ResearchWorkspaceScreen> self(this);
+    news_service.load_recent_from_db(QDateTime::currentSecsSinceEpoch() - 90LL * 86400, 1500,
+        [self](bool ok, QVector<services::NewsArticle> articles) {
+            if (!self)
+                return;
+            if (ok) {
+                self->latest_monitor_articles_ = articles;
+                self->process_monitor_articles(articles, false); // baseline only; no historical alerts
+                if (!self->active_entity_.isEmpty())
+                    self->load_dossier_articles(articles);
+            }
+            self->monitor_bootstrapped_ = true;
+            self->refresh_monitor_timer();
+            if (!services::NewsMonitorService::instance().get_monitors().isEmpty())
+                self->refresh_monitoring();
+        });
+
     connect(&ui::ThemeManager::instance(), &ui::ThemeManager::appearance_settled,
             this, [this]() { refresh_theme(); });
     refresh_theme();
@@ -431,7 +508,560 @@ void ResearchWorkspaceScreen::refresh_theme() {
             .arg(ui::colors::AMBER_DIM())
             .arg(ui::colors::BG_HOVER())
             .arg(ui::fonts::px(0));
-    setStyleSheet(sheet);
+    const QString research_tables =
+        QStringLiteral("QTableWidget#researchDossierTimeline,QTableWidget#researchMonitorTable,"
+                       "QTableWidget#researchMonitorAlerts{background:%1;color:%2;border:1px solid %3;"
+                       "gridline-color:%3;selection-background-color:%4;selection-color:%2;}"
+                       "QTableWidget#researchDossierTimeline QHeaderView::section,"
+                       "QTableWidget#researchMonitorTable QHeaderView::section,"
+                       "QTableWidget#researchMonitorAlerts QHeaderView::section{background:%5;color:%6;"
+                       "border:0;padding:6px;font-weight:700;}"
+                       "QLineEdit#researchMonitorInput{background:%1;color:%2;border:1px solid %3;"
+                       "border-radius:5px;padding:7px 9px;}"
+                       "QLineEdit#researchMonitorInput:focus{border:1px solid %7;}"
+                       "QLabel#researchDossierStatus,QLabel#researchMonitorStatus{color:%8;padding:3px 0;}")
+            .arg(ui::colors::BG_RAISED())
+            .arg(ui::colors::TEXT_PRIMARY())
+            .arg(ui::colors::BORDER_DIM())
+            .arg(ui::colors::ACCENT_BG())
+            .arg(ui::colors::BG_SURFACE())
+            .arg(ui::colors::TEXT_SECONDARY())
+            .arg(ui::colors::AMBER())
+            .arg(ui::colors::TEXT_SECONDARY());
+    setStyleSheet(sheet + research_tables);
+}
+
+
+void ResearchWorkspaceScreen::build_dossier_timeline(QVBoxLayout* page_layout) {
+    dossier_panel_ = new QFrame(this);
+    dossier_panel_->setObjectName(QStringLiteral("researchPanel"));
+    auto* layout = new QVBoxLayout(dossier_panel_);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(8);
+
+    dossier_title_ = new QLabel(tr("ENTITY DOSSIER  /  CROSS-SOURCE TIMELINE"), dossier_panel_);
+    dossier_title_->setObjectName(QStringLiteral("researchSectionTitle"));
+    layout->addWidget(dossier_title_);
+
+    dossier_status_ = new QLabel(
+        tr("Build a company or country dossier above. RSS coverage is read-only; geopolitics events require an explicit fetch."),
+        dossier_panel_);
+    dossier_status_->setObjectName(QStringLiteral("researchDossierStatus"));
+    dossier_status_->setWordWrap(true);
+    layout->addWidget(dossier_status_);
+
+    auto* actions = new QHBoxLayout;
+    dossier_refresh_button_ = new QPushButton(tr("REFRESH RSS TIMELINE"), dossier_panel_);
+    dossier_refresh_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_refresh_button_->setCursor(Qt::PointingHandCursor);
+    connect(dossier_refresh_button_, &QPushButton::clicked, this, [this]() { refresh_dossier_news(true); });
+    actions->addWidget(dossier_refresh_button_);
+
+    dossier_geo_button_ = new QPushButton(tr("FETCH CONFLICT EVENTS  ·  3 CREDITS"), dossier_panel_);
+    dossier_geo_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_geo_button_->setCursor(Qt::PointingHandCursor);
+    dossier_geo_button_->setVisible(false);
+    dossier_geo_button_->setEnabled(false);
+    connect(dossier_geo_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::fetch_country_events);
+    actions->addWidget(dossier_geo_button_);
+
+    dossier_geopolitics_button_ = new QPushButton(tr("OPEN GEOPOLITICS"), dossier_panel_);
+    dossier_geopolitics_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_geopolitics_button_->setCursor(Qt::PointingHandCursor);
+    dossier_geopolitics_button_->setEnabled(false);
+    connect(dossier_geopolitics_button_, &QPushButton::clicked, this, [this]() {
+        if (active_entity_is_country_ && !active_entity_.isEmpty())
+            open_route(QStringLiteral("geopolitics"), QStringLiteral("country:") + active_entity_);
+    });
+    actions->addWidget(dossier_geopolitics_button_);
+
+    dossier_maritime_button_ = new QPushButton(tr("OPEN MARITIME"), dossier_panel_);
+    dossier_maritime_button_->setObjectName(QStringLiteral("researchSecondary"));
+    dossier_maritime_button_->setCursor(Qt::PointingHandCursor);
+    connect(dossier_maritime_button_, &QPushButton::clicked, this, [this]() {
+        open_route(QStringLiteral("maritime"));
+    });
+    actions->addWidget(dossier_maritime_button_);
+    actions->addStretch(1);
+    layout->addLayout(actions);
+
+    dossier_timeline_ = new QTableWidget(0, 5, dossier_panel_);
+    dossier_timeline_->setObjectName(QStringLiteral("researchDossierTimeline"));
+    dossier_timeline_->setHorizontalHeaderLabels(
+        {tr("OBSERVED"), tr("SOURCE"), tr("TYPE"), tr("LOCATION"), tr("EVENT / HEADLINE")});
+    dossier_timeline_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    dossier_timeline_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    dossier_timeline_->setSelectionMode(QAbstractItemView::SingleSelection);
+    dossier_timeline_->setAlternatingRowColors(true);
+    dossier_timeline_->setWordWrap(true);
+    dossier_timeline_->verticalHeader()->setVisible(false);
+    dossier_timeline_->horizontalHeader()->setStretchLastSection(true);
+    dossier_timeline_->setColumnWidth(0, 135);
+    dossier_timeline_->setColumnWidth(1, 120);
+    dossier_timeline_->setColumnWidth(2, 155);
+    dossier_timeline_->setColumnWidth(3, 130);
+    dossier_timeline_->setMinimumHeight(250);
+    dossier_timeline_->setMaximumHeight(390);
+    connect(dossier_timeline_, &QTableWidget::cellDoubleClicked,
+            this, &ResearchWorkspaceScreen::open_timeline_link);
+    layout->addWidget(dossier_timeline_);
+
+    dossier_panel_->hide();
+    page_layout->addWidget(dossier_panel_);
+}
+
+void ResearchWorkspaceScreen::build_monitoring_panel(QVBoxLayout* page_layout) {
+    auto* panel = new QFrame(this);
+    panel->setObjectName(QStringLiteral("researchPanel"));
+    auto* layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(8);
+
+    auto* title = new QLabel(tr("AUTOMATED RESEARCH MONITORS"), panel);
+    title->setObjectName(QStringLiteral("researchSectionTitle"));
+    layout->addWidget(title);
+
+    auto* description = new QLabel(
+        tr("Persistent keyword rules scan the RSS feed as it refreshes. New matches appear below and can trigger configured News Alert notifications."),
+        panel);
+    description->setObjectName(QStringLiteral("researchMuted"));
+    description->setWordWrap(true);
+    layout->addWidget(description);
+
+    auto* editor = new QHBoxLayout;
+    editor->setSpacing(8);
+    monitor_label_edit_ = new QLineEdit(panel);
+    monitor_label_edit_->setObjectName(QStringLiteral("researchMonitorInput"));
+    monitor_label_edit_->setPlaceholderText(tr("Monitor name, e.g. Red Sea shipping"));
+    editor->addWidget(monitor_label_edit_, 2);
+    monitor_keywords_edit_ = new QLineEdit(panel);
+    monitor_keywords_edit_->setObjectName(QStringLiteral("researchMonitorInput"));
+    monitor_keywords_edit_->setPlaceholderText(tr("Keywords, comma separated: Bab el-Mandeb, Houthi, Suez"));
+    editor->addWidget(monitor_keywords_edit_, 4);
+    monitor_add_button_ = new QPushButton(tr("ADD MONITOR"), panel);
+    monitor_add_button_->setObjectName(QStringLiteral("researchPrimary"));
+    monitor_add_button_->setCursor(Qt::PointingHandCursor);
+    connect(monitor_add_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::add_monitor);
+    editor->addWidget(monitor_add_button_);
+    layout->addLayout(editor);
+
+    auto* monitor_actions = new QHBoxLayout;
+    monitor_status_ = new QLabel(panel);
+    monitor_status_->setObjectName(QStringLiteral("researchMonitorStatus"));
+    monitor_status_->setWordWrap(true);
+    monitor_actions->addWidget(monitor_status_, 1);
+    monitor_refresh_button_ = new QPushButton(tr("REFRESH NEWS NOW"), panel);
+    monitor_refresh_button_->setObjectName(QStringLiteral("researchSecondary"));
+    monitor_refresh_button_->setCursor(Qt::PointingHandCursor);
+    connect(monitor_refresh_button_, &QPushButton::clicked, this, [this]() {
+        refresh_dossier_news(true);
+        if (active_entity_.isEmpty())
+            refresh_monitoring();
+    });
+    monitor_actions->addWidget(monitor_refresh_button_);
+    layout->addLayout(monitor_actions);
+
+    monitor_table_ = new QTableWidget(0, 4, panel);
+    monitor_table_->setObjectName(QStringLiteral("researchMonitorTable"));
+    monitor_table_->setHorizontalHeaderLabels({tr("STATE"), tr("MONITOR"), tr("MATCH TERMS"), tr("ACTION")});
+    monitor_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    monitor_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    monitor_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    monitor_table_->verticalHeader()->setVisible(false);
+    monitor_table_->horizontalHeader()->setStretchLastSection(true);
+    monitor_table_->setColumnWidth(0, 72);
+    monitor_table_->setColumnWidth(1, 180);
+    monitor_table_->setColumnWidth(2, 460);
+    monitor_table_->setMinimumHeight(100);
+    monitor_table_->setMaximumHeight(190);
+    layout->addWidget(monitor_table_);
+
+    auto* alerts_title = new QLabel(tr("LATEST MATCHES"), panel);
+    alerts_title->setObjectName(QStringLiteral("researchSectionTitle"));
+    layout->addWidget(alerts_title);
+    monitor_alert_table_ = new QTableWidget(0, 4, panel);
+    monitor_alert_table_->setObjectName(QStringLiteral("researchMonitorAlerts"));
+    monitor_alert_table_->setHorizontalHeaderLabels({tr("DETECTED"), tr("MONITOR"), tr("MATCHING STORY"), tr("SOURCE")});
+    monitor_alert_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    monitor_alert_table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    monitor_alert_table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    monitor_alert_table_->verticalHeader()->setVisible(false);
+    monitor_alert_table_->horizontalHeader()->setStretchLastSection(true);
+    monitor_alert_table_->setColumnWidth(0, 135);
+    monitor_alert_table_->setColumnWidth(1, 150);
+    monitor_alert_table_->setColumnWidth(2, 480);
+    monitor_alert_table_->setMinimumHeight(150);
+    monitor_alert_table_->setMaximumHeight(260);
+    connect(monitor_alert_table_, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        if (!monitor_alert_table_)
+            return;
+        const QString url = monitor_alert_table_->item(row, 0)
+                                ? monitor_alert_table_->item(row, 0)->data(Qt::UserRole).toString()
+                                : QString();
+        if (!url.isEmpty())
+            QDesktopServices::openUrl(QUrl(url));
+    });
+    layout->addWidget(monitor_alert_table_);
+
+    monitor_timer_ = new QTimer(this);
+    monitor_timer_->setInterval(10 * 60 * 1000);
+    connect(monitor_timer_, &QTimer::timeout, this, &ResearchWorkspaceScreen::refresh_monitoring);
+
+    refresh_monitor_table();
+    panel->setObjectName(QStringLiteral("researchPanel"));
+    page_layout->addWidget(panel);
+}
+
+void ResearchWorkspaceScreen::refresh_dossier_news(bool force) {
+    const QString requested_entity = active_entity_;
+    if (requested_entity.isEmpty()) {
+        if (force)
+            refresh_monitoring();
+        return;
+    }
+
+    const qint64 since = QDateTime::currentSecsSinceEpoch() - 90LL * 86400;
+    QPointer<ResearchWorkspaceScreen> self(this);
+    services::NewsService::instance().load_recent_from_db(
+        since, 1500, [self, requested_entity](bool ok, QVector<services::NewsArticle> articles) {
+            if (!self || self->active_entity_ != requested_entity)
+                return;
+            if (ok)
+                self->load_dossier_articles(articles);
+            else if (self->dossier_status_)
+                self->dossier_status_->setText(tr("Stored news could not be loaded. Refresh the RSS source to retry."));
+        });
+
+    services::NewsService::instance().fetch_all_news_progressive(
+        force, [self, requested_entity](bool ok, QVector<services::NewsArticle> articles) {
+            if (!self)
+                return;
+            self->process_monitor_articles(articles, true);
+            if (self->active_entity_ != requested_entity)
+                return;
+            if (ok) {
+                self->load_dossier_articles(articles);
+                if (self->dossier_status_)
+                    self->dossier_status_->setText(tr("%1 RSS stories returned. The timeline is filtered to %2.")
+                                                        .arg(articles.size())
+                                                        .arg(requested_entity));
+            } else if (self->dossier_status_) {
+                self->dossier_status_->setText(tr("RSS refresh failed. Previously stored stories remain available."));
+            }
+        });
+}
+
+void ResearchWorkspaceScreen::load_dossier_articles(const QVector<services::NewsArticle>& articles) {
+    if (active_entity_.isEmpty())
+        return;
+
+    timeline_items_.erase(
+        std::remove_if(timeline_items_.begin(), timeline_items_.end(),
+                       [](const TimelineItem& item) { return item.category.startsWith(QLatin1String("NEWS /")); }),
+        timeline_items_.end());
+
+    const QString entity = active_entity_.trimmed();
+    const QString ticker = entity.toUpper();
+    const QString ticker_root = ticker.section(QLatin1Char('.'), 0, 0);
+    const QString company_name = active_entity_name_.trimmed();
+    for (const auto& article : articles) {
+        if (article.headline.trimmed().isEmpty())
+            continue;
+        const QString searchable = article.headline + QLatin1Char(' ') + article.summary + QLatin1Char(' ') +
+                                   article.region + QLatin1Char(' ') + article.category;
+        bool matched = false;
+        if (active_entity_is_country_) {
+            matched = article.region.contains(entity, Qt::CaseInsensitive) ||
+                      searchable.contains(entity, Qt::CaseInsensitive);
+        } else {
+            matched = article.tickers.contains(ticker, Qt::CaseInsensitive) ||
+                      article.tickers.contains(ticker_root, Qt::CaseInsensitive);
+            if (!matched && company_name.size() >= 4)
+                matched = searchable.contains(company_name, Qt::CaseInsensitive);
+        }
+        if (!matched)
+            continue;
+
+        TimelineItem item;
+        item.id = QStringLiteral("news:") + article.id;
+        item.timestamp = article.sort_ts;
+        item.source = article.source.isEmpty() ? tr("RSS") : article.source;
+        const QString kind = article.event_type.isEmpty() ? article.category : article.event_type;
+        item.category = tr("NEWS / %1").arg(kind.isEmpty() ? tr("GENERAL") : kind);
+        item.headline = article.headline;
+        item.location = article.region;
+        item.summary = article.summary;
+        item.url = article.link;
+        timeline_items_.append(item);
+    }
+    render_dossier_timeline();
+}
+
+void ResearchWorkspaceScreen::fetch_country_events() {
+    if (!active_entity_is_country_ || active_entity_.isEmpty() || !dossier_geo_button_)
+        return;
+    dossier_geo_button_->setEnabled(false);
+    dossier_status_->setText(tr("Requesting conflict-monitor events. This request costs up to 3 Fincept credits."));
+    active_geo_request_key_ = services::geo::events_request_key(active_entity_, {}, {}, 100, 1, {}, {}, {});
+    services::geo::GeopoliticsService::instance().fetch_events(active_entity_, {}, {}, 100, 1);
+}
+
+void ResearchWorkspaceScreen::on_geopolitics_events(const services::geo::EventsPage& page) {
+    if (!active_entity_is_country_ || page.request_key.isEmpty() || page.request_key != active_geo_request_key_)
+        return;
+
+    timeline_items_.erase(
+        std::remove_if(timeline_items_.begin(), timeline_items_.end(),
+                       [](const TimelineItem& item) { return item.category.startsWith(QLatin1String("GEOPOLITICS /")); }),
+        timeline_items_.end());
+
+    for (const auto& event : page.events) {
+        TimelineItem item;
+        item.id = QStringLiteral("geo:") + (event.url.isEmpty()
+                                                ? event.extracted_date + event.title + event.country
+                                                : event.url);
+        const QDateTime extracted = QDateTime::fromString(event.extracted_date, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        const QDateTime created = QDateTime::fromString(event.created_at, Qt::ISODate);
+        const QDateTime when = extracted.isValid() ? extracted : created;
+        item.timestamp = when.isValid() ? when.toSecsSinceEpoch() : 0;
+        item.source = event.source;
+        item.category = tr("GEOPOLITICS / %1").arg(services::geo::pretty_category(event.event_category));
+        item.headline = event.title;
+        item.location = QStringList{event.city, event.country}.filter(QRegularExpression(QStringLiteral("\\\\S+"))).join(QStringLiteral(", "));
+        item.summary = event.event_category;
+        item.url = event.url;
+        timeline_items_.append(item);
+    }
+
+    dossier_geo_button_->setEnabled(true);
+    dossier_status_->setText(tr("%1 geopolitics events returned (page %2 of %3). Credits used: %4; balance reported: %5.")
+                                  .arg(page.events.size())
+                                  .arg(page.current_page)
+                                  .arg(page.total_pages)
+                                  .arg(page.credits_used, 0, 'f', 2)
+                                  .arg(page.remaining_credits < 0 ? tr("not supplied")
+                                                                 : QString::number(page.remaining_credits, 'f', 2)));
+    render_dossier_timeline();
+}
+
+void ResearchWorkspaceScreen::render_dossier_timeline() {
+    if (!dossier_timeline_)
+        return;
+    std::stable_sort(timeline_items_.begin(), timeline_items_.end(),
+                     [](const TimelineItem& a, const TimelineItem& b) {
+                         return a.timestamp > b.timestamp;
+                     });
+    dossier_timeline_->setRowCount(0);
+    for (const auto& item : timeline_items_) {
+        const int row = dossier_timeline_->rowCount();
+        dossier_timeline_->insertRow(row);
+        const QString observed = item.timestamp > 0
+                                     ? QDateTime::fromSecsSinceEpoch(item.timestamp).toLocalTime()
+                                           .toString(QStringLiteral("dd MMM yyyy HH:mm"))
+                                     : tr("Undated");
+        auto* time = new QTableWidgetItem(observed);
+        time->setData(Qt::UserRole, item.url);
+        time->setToolTip(item.summary);
+        dossier_timeline_->setItem(row, 0, time);
+        dossier_timeline_->setItem(row, 1, new QTableWidgetItem(item.source));
+        dossier_timeline_->setItem(row, 2, new QTableWidgetItem(item.category));
+        dossier_timeline_->setItem(row, 3, new QTableWidgetItem(item.location));
+        auto* headline = new QTableWidgetItem(item.headline);
+        headline->setToolTip(item.summary);
+        dossier_timeline_->setItem(row, 4, headline);
+    }
+    dossier_timeline_->resizeRowsToContents();
+}
+
+void ResearchWorkspaceScreen::open_timeline_link(int row, int) {
+    if (!dossier_timeline_)
+        return;
+    const auto* item = dossier_timeline_->item(row, 0);
+    const QString url = item ? item->data(Qt::UserRole).toString() : QString();
+    if (!url.isEmpty())
+        QDesktopServices::openUrl(QUrl(url));
+}
+
+void ResearchWorkspaceScreen::refresh_monitor_table() {
+    if (!monitor_table_)
+        return;
+    const auto monitors = services::NewsMonitorService::instance().get_monitors();
+    monitor_table_->setRowCount(0);
+    for (const auto& monitor : monitors) {
+        const int row = monitor_table_->rowCount();
+        monitor_table_->insertRow(row);
+
+        auto* state = new QPushButton(monitor.enabled ? tr("ON") : tr("OFF"), monitor_table_);
+        state->setCursor(Qt::PointingHandCursor);
+        state->setProperty("monitorId", monitor.id);
+        state->setStyleSheet(monitor.enabled
+                                 ? QStringLiteral("QPushButton{color:#16a34a;border:1px solid #16a34a;padding:4px 7px;}")
+                                 : QStringLiteral("QPushButton{color:#9ca3af;border:1px solid #6b7280;padding:4px 7px;}"));
+        connect(state, &QPushButton::clicked, this, [this, id = monitor.id]() { toggle_monitor(id); });
+        monitor_table_->setCellWidget(row, 0, state);
+        monitor_table_->setItem(row, 1, new QTableWidgetItem(monitor.label));
+        monitor_table_->setItem(row, 2, new QTableWidgetItem(monitor.keywords.join(QStringLiteral(", "))));
+
+        auto* remove = new QPushButton(tr("DELETE"), monitor_table_);
+        remove->setCursor(Qt::PointingHandCursor);
+        connect(remove, &QPushButton::clicked, this, [this, id = monitor.id]() { delete_monitor(id); });
+        monitor_table_->setCellWidget(row, 3, remove);
+    }
+    refresh_monitor_timer();
+}
+
+void ResearchWorkspaceScreen::add_monitor() {
+    const QString label = monitor_label_edit_ ? monitor_label_edit_->text().trimmed() : QString();
+    const QString raw_keywords = monitor_keywords_edit_ ? monitor_keywords_edit_->text() : QString();
+    QStringList keywords = raw_keywords.split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts);
+    for (auto& keyword : keywords)
+        keyword = keyword.trimmed();
+    keywords.removeAll(QString());
+    keywords.removeDuplicates();
+    if (label.isEmpty() || keywords.isEmpty()) {
+        if (monitor_status_)
+            monitor_status_->setText(tr("Enter a monitor name and at least one keyword."));
+        return;
+    }
+
+    services::NewsMonitorService::instance().add_monitor(label, keywords);
+    // Seed matches from the already-loaded news set without sending historical alerts.
+    process_monitor_articles(latest_monitor_articles_, false);
+    monitor_label_edit_->clear();
+    monitor_keywords_edit_->clear();
+    refresh_monitor_table();
+    if (monitor_status_)
+        monitor_status_->setText(tr("Monitor saved. New RSS matches will be checked on refresh."));
+}
+
+void ResearchWorkspaceScreen::toggle_monitor(const QString& id) {
+    services::NewsMonitorService::instance().toggle_monitor(id);
+    process_monitor_articles(latest_monitor_articles_, false);
+    refresh_monitor_table();
+}
+
+void ResearchWorkspaceScreen::delete_monitor(const QString& id) {
+    services::NewsMonitorService::instance().delete_monitor(id);
+    refresh_monitor_table();
+    if (monitor_status_)
+        monitor_status_->setText(tr("Monitor deleted."));
+}
+
+void ResearchWorkspaceScreen::refresh_monitor_timer() {
+    if (!monitor_timer_)
+        return;
+    bool enabled = false;
+    for (const auto& monitor : services::NewsMonitorService::instance().get_monitors())
+        enabled = enabled || (monitor.enabled && !monitor.keywords.isEmpty());
+    if (enabled && monitor_bootstrapped_) {
+        if (!monitor_timer_->isActive())
+            monitor_timer_->start();
+    } else {
+        monitor_timer_->stop();
+    }
+    if (monitor_status_) {
+        monitor_status_->setText(enabled
+                                      ? tr("Monitoring active while the app is running. RSS refresh interval: 10 minutes. External News Alert delivery follows Settings.")
+                                      : tr("No enabled monitors. Add a keyword rule to begin monitoring."));
+    }
+}
+
+void ResearchWorkspaceScreen::refresh_monitoring() {
+    bool enabled = false;
+    for (const auto& monitor : services::NewsMonitorService::instance().get_monitors())
+        enabled = enabled || (monitor.enabled && !monitor.keywords.isEmpty());
+    if (!enabled)
+        return;
+
+    QPointer<ResearchWorkspaceScreen> self(this);
+    services::NewsService::instance().fetch_all_news_progressive(
+        false, [self](bool ok, QVector<services::NewsArticle> articles) {
+            if (!self)
+                return;
+            if (ok)
+                self->process_monitor_articles(articles, true);
+            else if (self->monitor_status_)
+                self->monitor_status_->setText(tr("News refresh failed; monitoring will retry on the next interval."));
+        });
+}
+
+void ResearchWorkspaceScreen::process_monitor_articles(const QVector<services::NewsArticle>& articles,
+                                                       bool allow_notifications) {
+    latest_monitor_articles_ = articles;
+    const auto monitors = services::NewsMonitorService::instance().get_monitors();
+    const auto matches = services::NewsMonitorService::instance().scan_monitors(monitors, articles);
+    bool changed = false;
+    for (const auto& monitor : monitors) {
+        const auto found = matches.value(monitor.id);
+        for (const auto& article : found) {
+            if (article.id.isEmpty())
+                continue;
+            const QString key = monitor.id + QLatin1Char('|') + article.id;
+            if (alerted_keys_.contains(key))
+                continue;
+            alerted_keys_.insert(key);
+            alerted_key_order_.append(key);
+            changed = true;
+            add_monitor_alert(monitor, article);
+
+            if (allow_notifications && monitor_bootstrapped_) {
+                notifications::NotificationRequest request;
+                request.title = tr("Research monitor: %1").arg(monitor.label);
+                request.message = article.headline + (article.source.isEmpty() ? QString() : tr(" — %1").arg(article.source));
+                request.level = article.impact == services::Impact::HIGH ? notifications::NotifLevel::Alert
+                                                                         : notifications::NotifLevel::Info;
+                request.trigger = notifications::NotifTrigger::NewsAlert;
+                notifications::NotificationService::instance().send(request);
+            }
+        }
+    }
+    if (changed) {
+        while (alerted_key_order_.size() > 2000) {
+            const QString oldest = alerted_key_order_.takeFirst();
+            alerted_keys_.remove(oldest);
+        }
+        persist_alert_keys();
+    }
+}
+
+void ResearchWorkspaceScreen::add_monitor_alert(const services::NewsMonitor& monitor,
+                                                 const services::NewsArticle& article) {
+    if (!monitor_alert_table_)
+        return;
+    const int row = 0;
+    monitor_alert_table_->insertRow(row);
+    const QString observed = article.sort_ts > 0
+                                 ? QDateTime::fromSecsSinceEpoch(article.sort_ts).toLocalTime()
+                                       .toString(QStringLiteral("dd MMM HH:mm"))
+                                 : tr("Undated");
+    auto* time = new QTableWidgetItem(observed);
+    time->setData(Qt::UserRole, article.link);
+    time->setToolTip(article.summary);
+    monitor_alert_table_->setItem(row, 0, time);
+    monitor_alert_table_->setItem(row, 1, new QTableWidgetItem(monitor.label));
+    auto* headline = new QTableWidgetItem(article.headline);
+    headline->setToolTip(article.summary);
+    monitor_alert_table_->setItem(row, 2, headline);
+    monitor_alert_table_->setItem(row, 3, new QTableWidgetItem(article.source));
+    if (monitor_alert_table_->rowCount() > 100)
+        monitor_alert_table_->removeRow(monitor_alert_table_->rowCount() - 1);
+    monitor_alert_table_->resizeRowsToContents();
+}
+
+void ResearchWorkspaceScreen::render_monitor_alerts() {
+    // Alerts are added as new matches arrive; keeping the widget bounded avoids
+    // an ever-growing table during long-running monitoring sessions.
+}
+
+void ResearchWorkspaceScreen::persist_alert_keys() {
+    QJsonArray values;
+    for (const auto& key : alerted_key_order_)
+        values.append(key);
+    const QString json = QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact));
+    auto saved = SettingsRepository::instance().set(QStringLiteral("research_workspace.alerted_keys"),
+                                                     json, QStringLiteral("research_workspace"));
+    if (saved.is_err())
+        LOG_WARN("ResearchWorkspace", "Could not persist research alert deduplication keys.");
 }
 
 void ResearchWorkspaceScreen::open_route(const QString& screen_id, const QString& section, const QString& focus) {
@@ -451,6 +1081,18 @@ void ResearchWorkspaceScreen::open_company() {
         return;
 
     company_requested_symbol_ = symbol.toUpper();
+    active_entity_ = company_requested_symbol_;
+    active_entity_name_ = company_requested_symbol_;
+    active_entity_is_country_ = false;
+    active_geo_request_key_.clear();
+    timeline_items_.clear();
+    dossier_panel_->show();
+    dossier_title_->setText(tr("COMPANY DOSSIER  /  %1").arg(company_requested_symbol_));
+    dossier_status_->setText(tr("Loading the company snapshot and matching recent RSS coverage."));
+    dossier_geo_button_->setEnabled(false);
+    dossier_geo_button_->setVisible(false);
+    dossier_geopolitics_button_->setEnabled(false);
+    render_dossier_timeline();
     const quint64 request_serial = ++company_request_serial_;
     company_snapshot_panel_->show();
     company_snapshot_name_->setText(company_requested_symbol_);
@@ -475,6 +1117,8 @@ void ResearchWorkspaceScreen::open_company() {
             const QString display_name = snapshot.name.isEmpty() ? result_symbol : snapshot.name;
             company_snapshot_name_->setText(display_name + QStringLiteral("  ·  ") + result_symbol);
             company_snapshot_caption_->setText(snapshot.caption());
+            active_entity_name_ = display_name;
+            dossier_title_->setText(tr("COMPANY DOSSIER  /  %1").arg(display_name));
 
             static const char* const kFields[] = {
                 services::CompanySnapshot::kPrice,
@@ -521,6 +1165,7 @@ void ResearchWorkspaceScreen::open_company() {
                                                    ? tr("Snapshot loaded. Figures are provider-reported, not estimates.")
                                                    : status_parts.join(QStringLiteral("  ·  ")));
         });
+    refresh_dossier_news(false);
 }
 
 void ResearchWorkspaceScreen::open_company_research() {
@@ -536,11 +1181,23 @@ void ResearchWorkspaceScreen::open_company_research() {
 
 void ResearchWorkspaceScreen::open_country() {
     const QString country = country_edit_ ? country_edit_->text().trimmed() : QString();
-    if (country.isEmpty())
+    if (country.isEmpty() || !dossier_panel_)
         return;
-    // GeopoliticsScreen only fills its country filter here. The user explicitly
-    // clicks APPLY FILTERS inside that screen before any provider request runs.
-    open_route(QStringLiteral("geopolitics"), QStringLiteral("country:") + country);
+
+    active_entity_ = country;
+    active_entity_name_ = country;
+    active_entity_is_country_ = true;
+    active_geo_request_key_.clear();
+    timeline_items_.clear();
+    company_snapshot_panel_->hide();
+    dossier_panel_->show();
+    dossier_title_->setText(tr("COUNTRY DOSSIER  /  %1").arg(country.toUpper()));
+    dossier_status_->setText(tr("Local RSS timeline selected. Fetching geopolitics events is a separate 3-credit request."));
+    dossier_geo_button_->setEnabled(true);
+    dossier_geo_button_->setVisible(true);
+    dossier_geopolitics_button_->setEnabled(true);
+    render_dossier_timeline();
+    refresh_dossier_news(false);
 }
 
 void ResearchWorkspaceScreen::draft_in_ai_chat() {
