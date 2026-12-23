@@ -120,11 +120,12 @@ pr::ExchangeCapabilities PolymarketAdapter::capabilities() const {
     c.has_rewards = true;
     c.has_maker_rebates = true;
     c.has_leaderboard = true;
-    c.supports_limit_orders = true;
-    c.supports_market_orders = true;
-    c.supports_gtd = true;
-    c.supports_fok = true;
-    c.supports_fak = true;
+    // Prediction-market execution is disabled in this paper-only fork.
+    c.supports_limit_orders = false;
+    c.supports_market_orders = false;
+    c.supports_gtd = false;
+    c.supports_fok = false;
+    c.supports_fak = false;
     c.supports_decrease_order = false;
     c.supports_batch_orders = false;
     c.quote_currency = QStringLiteral("USDC");
@@ -525,108 +526,24 @@ void PolymarketAdapter::fetch_user_activity(int limit) {
 }
 
 void PolymarketAdapter::place_order(const pr::OrderRequest& req) {
-    const QString ctx = QStringLiteral("place_order");
-    // Copy into a struct that can be captured by value.
-    struct Req {
-        QString asset_id;
-        QString side;
-        QString order_type;
-        double price;
-        double size;
-        qint64 expires_ms;
-        QString tick_size;
-        bool neg_risk;
-        QString source;
-    };
-    Req r{req.asset_id,
-          req.side,
-          req.order_type,
-          req.price,
-          req.size,
-          req.expires_ms,
-          req.extras.value(QStringLiteral("tick_size"), QStringLiteral("0.01")).toString(),
-          req.extras.value(QStringLiteral("neg_risk"), false).toBool(),
-          req.source};
-
-    QPointer<PolymarketAdapter> self = this;
-    ensure_api_creds(
-        [self, r](const pr::PolymarketCredentials& c) {
-            if (!self)
-                return;
-            QJsonObject p = self->creds_to_json(c);
-            p.insert("token_id", r.asset_id);
-            p.insert("price", r.price);
-            p.insert("size", r.size);
-            p.insert("side", r.side);
-            p.insert("order_type", r.order_type.isEmpty() ? QStringLiteral("GTC") : r.order_type);
-            p.insert("tick_size", r.tick_size);
-            p.insert("neg_risk", r.neg_risk);
-            if (r.expires_ms > 0)
-                p.insert("expiration", qint64(r.expires_ms / 1000));
-            if (!r.source.isEmpty())
-                p.insert(QLatin1String(kPmSourceKey), r.source); // audit only; run_py removes it before sending
-
-            self->run_py(
-                QStringLiteral("place_order"), p,
-                [self](const QJsonObject& resp) {
-                    if (!self)
-                        return;
-                    pr::OrderResult out;
-                    out.ok = resp.value("ok").toBool();
-                    out.order_id = resp.value("order_id").toString();
-                    out.status = resp.value("status").toString();
-                    out.error_message = resp.value("error").toString();
-                    emit self->order_placed(out);
-                },
-                QStringLiteral("place_order"));
-        },
-        ctx);
+    Q_UNUSED(req);
+    pr::OrderResult result;
+    result.ok = false;
+    result.error_code = QStringLiteral("paper_only_policy");
+    result.error_message = QStringLiteral("Paper-only policy: Polymarket order placement is disabled. No order was sent.");
+    emit order_placed(result);
 }
 
 void PolymarketAdapter::cancel_order(const QString& order_id) {
-    const QString ctx = QStringLiteral("cancel_order");
-    const QString oid = order_id;
-    QPointer<PolymarketAdapter> self = this;
-    ensure_api_creds(
-        [self, oid](const pr::PolymarketCredentials& c) {
-            if (!self)
-                return;
-            QJsonObject p = self->creds_to_json(c);
-            p.insert("order_id", oid);
-            self->run_py(
-                QStringLiteral("cancel_order"), p,
-                [self, oid](const QJsonObject& resp) {
-                    if (!self)
-                        return;
-                    emit self->order_cancelled(oid, resp.value("ok").toBool(), resp.value("error").toString());
-                },
-                QStringLiteral("cancel_order"));
-        },
-        ctx);
+    emit order_cancelled(order_id, false,
+                         QStringLiteral("Paper-only policy: Polymarket order cancellation is disabled."));
 }
 
 void PolymarketAdapter::cancel_all_for_market(const pr::MarketKey& key, const QString& asset_id) {
-    const QString ctx = QStringLiteral("cancel_all_for_market");
-    const QString market_id = key.market_id;
-    const QString aid = asset_id;
-    QPointer<PolymarketAdapter> self = this;
-    ensure_api_creds(
-        [self, market_id, aid](const pr::PolymarketCredentials& c) {
-            if (!self)
-                return;
-            QJsonObject p = self->creds_to_json(c);
-            p.insert("market_id", market_id);
-            p.insert("asset_id", aid);
-            self->run_py(
-                QStringLiteral("cancel_market"), p,
-                [self](const QJsonObject& /*resp*/) {
-                    if (!self)
-                        return;
-                    emit self->credentials_changed(); // triggers portfolio refresh
-                },
-                QStringLiteral("cancel_all_for_market"));
-        },
-        ctx);
+    Q_UNUSED(key);
+    Q_UNUSED(asset_id);
+    emit error_occurred(QStringLiteral("cancel_all_for_market"),
+                        QStringLiteral("Paper-only policy: Polymarket order cancellation is disabled."));
 }
 
 // ── Hub registration ────────────────────────────────────────────────────────
