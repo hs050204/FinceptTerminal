@@ -135,7 +135,7 @@ Result<void> ArenaEngine::start(const QString& competition_id) {
             }
         }
         crash_pending_.removeAll(competition_id);
-        return Result<void>::err(refusal);
+        return Result<void>::err(refusal.toStdString());
     }
 
     // Persist the paper-only venue even for old rows created by another build.
