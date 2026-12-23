@@ -25,6 +25,8 @@ class ArenaStore : public BaseRepository<CompetitionRow> {
     Result<CompetitionRow> competition(const QString& id);
     Result<QVector<CompetitionRow>> list_competitions(); // newest first
     Result<void> set_competition_status(const QString& id, const QString& status);
+    /// Persist the fork's execution policy for legacy competition rows.
+    Result<void> set_competition_paper_only(const QString& id);
     Result<void> set_competition_timestamps(const QString& id, qint64 started_at, qint64 ended_at);
     Result<void> set_cadence(const QString& id, int seconds);
     Result<void> delete_competition_cascade(const QString& id); // all 9 tables
