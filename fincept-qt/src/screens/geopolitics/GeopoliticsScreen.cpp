@@ -1434,9 +1434,21 @@ void GeopoliticsScreen::restore_state(const QVariantMap& state) {
 // ── ISectionLinked ────────────────────────────────────────────────────────────
 
 bool GeopoliticsScreen::open_section(const QString& section, const QString& /*focus*/) {
+    // Research Workspace can prefill a country without triggering a provider
+    // request. The user remains responsible for clicking APPLY FILTERS.
+    const QString raw = section.trimmed();
+    const QString key = raw.toLower();
+    if (key.startsWith(QLatin1String("country:"))) {
+        const QString country = raw.mid(QStringLiteral("country:").size()).trimmed();
+        if (country.isEmpty() || !country_edit_)
+            return false;
+        on_tab_changed(0);
+        country_edit_->setText(country);
+        country_edit_->setFocus(Qt::OtherFocusReason);
+        return true;
+    }
     // The tab buttons' own path (on_tab_changed), in their order.
     static const char* const kTabs[] = {"monitor", "hdx", "relations", "trade"};
-    const QString key = section.trimmed().toLower();
     if (key.isEmpty())
         return true;
     for (int i = 0; i < int(sizeof(kTabs) / sizeof(kTabs[0])); ++i)
