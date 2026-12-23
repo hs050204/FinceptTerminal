@@ -2,6 +2,7 @@
 
 #include "services/geopolitics/GeopoliticsTypes.h"
 #include "services/news/NewsService.h"
+#include "services/news/NewsMonitorService.h"
 
 #include <QSet>
 #include <QString>
