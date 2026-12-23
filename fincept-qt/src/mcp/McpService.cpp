@@ -660,6 +660,14 @@ ToolResult McpService::execute_openai_function(const QString& function_name, con
                                 "' exists. Do not retry this name; use only the tools you were given.");
     }
 
+    // The natural-language LLM tool loop cannot invoke user-configured external
+    // MCP servers in this paper-only research build. The MCP wire carries no
+    // reliable read/write metadata, so an external tool could otherwise place
+    // orders or move funds outside the terminal's guarded trading services.
+    if (server_id != INTERNAL_SERVER_ID)
+        return ToolResult::fail(
+            "paper_only_policy: external MCP tools are disabled in AI chat because their side effects cannot be verified");
+
     LOG_DEBUG(TAG, QString("Dispatch: %1 -> server=%2 tool=%3").arg(function_name, server_id, tool_name));
     auto result = execute_tool(server_id, tool_name, args);
     LOG_DEBUG(TAG, QString("Dispatch result: %1 success=%2").arg(tool_name, result.success ? "true" : "false"));
@@ -684,6 +692,12 @@ QFuture<ToolResult> McpService::execute_openai_function_async(const QString& fun
     }
 
     LOG_DEBUG(TAG, QString("Async dispatch: %1 -> server=%2 tool=%3").arg(function_name, server_id, tool_name));
+
+    // Match the synchronous LLM path: external MCP tools have no dependable
+    // read/write metadata, so fail closed rather than risk bypassing paper-only.
+    if (server_id != INTERNAL_SERVER_ID)
+        return fail_now(
+            "paper_only_policy: external MCP tools are disabled in AI chat because their side effects cannot be verified");
 
     // Internal tools — use the native async path. Validation, timeout, and
     // cancellation are handled by McpProvider::call_tool_async.
