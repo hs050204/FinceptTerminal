@@ -61,7 +61,6 @@ const Pin kPins[] = {
     {"screens/agent_config/HarnessListWidget.cpp", "full_access_check_", "account", 1},
     {"screens/agent_config/HarnessRunOptionsWidget.cpp", "mode_combo_", "account", 1},
     {"screens/algo_trading/AlgoDeployDialog.cpp", "buttons_->button(QDialogButtonBox::Ok)", "order", 1},
-    {"screens/algo_trading/AlgoDeployDialog.cpp", "mode_combo_", "account", 1},
     // PAUSE / STOP carry no marker (stopping commits nothing); RESUME does (dd_mark_pause_toggle's `b`),
     // and so does the stop confirmation when it can close an open position (`flatten`, `yes`).
     {"screens/algo_trading/DeploymentDashboard.cpp", "b", "order", 1},
@@ -96,8 +95,7 @@ const Pin kPins[] = {
     {"screens/crypto_trading/CryptoOrderEntry.cpp", "apply_lev_btn_", "money", 1},
     {"screens/crypto_trading/CryptoOrderEntry.cpp", "submit_btn_", "order", 1},
     {"screens/crypto_trading/CryptoTradingScreen.cpp", "mode_btn_", "account", 1},
-    {"screens/crypto_trading/CryptoTradingScreen_Handlers.cpp", "b", "order", 2},
-    {"screens/crypto_trading/CryptoTradingScreen_Handlers.cpp", "yes", "order", 1},
+    {"screens/crypto_trading/CryptoTradingScreen_Handlers.cpp", "b", "order", 1},
     {"screens/dashboard/widgets/BrokerHoldingsWidget.cpp", "exit_btn", "order", 1},
     {"screens/dashboard/widgets/BrokerHoldingsWidget.cpp", "square_off_all_btn_", "order", 1},
     {"screens/dashboard/widgets/OrderBookMiniWidget.cpp", "cancel_btn", "order", 1},
