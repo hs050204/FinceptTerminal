@@ -1,4 +1,5 @@
 #include "screens/research_workspace/ResearchWorkspaceScreen.h"
+#include "screens/research_workspace/ResearchQueryPlan.h"
 
 #include "core/events/EventBus.h"
 #include "core/logging/Logger.h"
@@ -22,6 +23,7 @@
 #include <QRegularExpression>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTabWidget>
 #include <QTimer>
 #include <QUrl>
 
@@ -107,7 +109,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     heading_col->addWidget(title);
 
     auto* subtitle = new QLabel(
-        tr("Investigate companies, countries, markets and supply chains from one workspace."), page);
+        tr("Company, country and cross-market research in one place."), page);
     subtitle->setObjectName(QStringLiteral("researchSubtitle"));
     heading_col->addWidget(subtitle);
 
@@ -124,15 +126,15 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     auto* prompt_panel = new QFrame(page);
     prompt_panel->setObjectName(QStringLiteral("researchPanel"));
     auto* prompt_layout = new QVBoxLayout(prompt_panel);
-    prompt_layout->setContentsMargins(16, 14, 16, 14);
-    prompt_layout->setSpacing(9);
+    prompt_layout->setContentsMargins(14, 11, 14, 11);
+    prompt_layout->setSpacing(6);
 
     auto* prompt_heading = new QLabel(tr("Ask a research question"), prompt_panel);
     prompt_heading->setObjectName(QStringLiteral("researchSectionTitle"));
     prompt_layout->addWidget(prompt_heading);
 
     auto* prompt_help = new QLabel(
-        tr("Describe the question, entities and time period. The draft opens in AI Chat for review; it is never sent automatically."),
+        tr("Ask across companies, countries, markets and supply chains. Review the draft in AI Chat before sending."),
         prompt_panel);
     prompt_help->setObjectName(QStringLiteral("researchMuted"));
     prompt_help->setWordWrap(true);
@@ -143,13 +145,13 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     prompt_edit_->setPlaceholderText(
         tr("Example: Assess how Red Sea shipping disruption could affect Indian energy, logistics and listed shipping companies. "
            "Separate confirmed facts from estimates and cite the underlying sources."));
-    prompt_edit_->setMinimumHeight(104);
-    prompt_edit_->setMaximumHeight(150);
+    prompt_edit_->setMinimumHeight(68);
+    prompt_edit_->setMaximumHeight(86);
     prompt_edit_->setTabChangesFocus(true);
     prompt_layout->addWidget(prompt_edit_);
 
     auto* prompt_actions = new QHBoxLayout;
-    auto* draft_button = new QPushButton(tr("DRAFT IN AI CHAT"), prompt_panel);
+    auto* draft_button = new QPushButton(tr("ASK IN AI CHAT"), prompt_panel);
     draft_button->setObjectName(QStringLiteral("researchPrimary"));
     draft_button->setCursor(Qt::PointingHandCursor);
     connect(draft_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::draft_in_ai_chat);
@@ -160,6 +162,32 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     prompt_actions->addWidget(prompt_note, 1);
     prompt_layout->addLayout(prompt_actions);
     page_layout->addWidget(prompt_panel);
+
+    // Keep the landing view focused. Detailed research, monitors and module
+    // navigation live on separate tabs instead of one long scrolling page.
+    auto* workspace_tabs = new QTabWidget(page);
+    workspace_tabs->setObjectName(QStringLiteral("researchWorkspaceTabs"));
+    workspace_tabs->setDocumentMode(true);
+
+    auto* research_tab = new QWidget(workspace_tabs);
+    auto* research_layout = new QVBoxLayout(research_tab);
+    research_layout->setContentsMargins(4, 12, 4, 8);
+    research_layout->setSpacing(12);
+
+    auto* monitor_tab = new QWidget(workspace_tabs);
+    auto* monitor_layout = new QVBoxLayout(monitor_tab);
+    monitor_layout->setContentsMargins(4, 12, 4, 8);
+    monitor_layout->setSpacing(12);
+
+    auto* modules_tab = new QWidget(workspace_tabs);
+    auto* modules_tab_layout = new QVBoxLayout(modules_tab);
+    modules_tab_layout->setContentsMargins(4, 12, 4, 8);
+    modules_tab_layout->setSpacing(12);
+
+    workspace_tabs->addTab(research_tab, tr("RESEARCH"));
+    workspace_tabs->addTab(monitor_tab, tr("MONITORS"));
+    workspace_tabs->addTab(modules_tab, tr("MODULES"));
+    page_layout->addWidget(workspace_tabs, 1);
 
     // ── Direct entity lookup ─────────────────────────────────────────────────
     auto* lookup_grid = new QGridLayout;
@@ -174,6 +202,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     company_layout->setSpacing(8);
     auto* company_title = new QLabel(tr("COMPANY / TICKER"), company_panel);
     company_title->setObjectName(QStringLiteral("researchLookupTitle"));
+    company_title->setText(tr("COMPANY"));
     company_layout->addWidget(company_title);
     auto* company_row = new QHBoxLayout;
     company_row->setSpacing(8);
@@ -182,12 +211,12 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     company_edit_->setPlaceholderText(tr("e.g. RELIANCE.NS, AAPL, MSFT"));
     connect(company_edit_, &QLineEdit::returnPressed, this, &ResearchWorkspaceScreen::open_company);
     company_row->addWidget(company_edit_, 1);
-    company_fetch_button_ = new QPushButton(tr("FETCH SNAPSHOT"), company_panel);
+    company_fetch_button_ = new QPushButton(tr("LOOK UP"), company_panel);
     company_fetch_button_->setObjectName(QStringLiteral("researchSecondary"));
     company_fetch_button_->setCursor(Qt::PointingHandCursor);
     connect(company_fetch_button_, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_company);
     company_row->addWidget(company_fetch_button_);
-    auto* company_research_button = new QPushButton(tr("FULL RESEARCH"), company_panel);
+    auto* company_research_button = new QPushButton(tr("DEEP RESEARCH"), company_panel);
     company_research_button->setObjectName(QStringLiteral("researchSecondary"));
     company_research_button->setCursor(Qt::PointingHandCursor);
     connect(company_research_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_company_research);
@@ -202,6 +231,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     country_layout->setSpacing(8);
     auto* country_title = new QLabel(tr("COUNTRY / REGION"), country_panel);
     country_title->setObjectName(QStringLiteral("researchLookupTitle"));
+    country_title->setText(tr("COUNTRY / REGION"));
     country_layout->addWidget(country_title);
     auto* country_row = new QHBoxLayout;
     country_row->setSpacing(8);
@@ -210,14 +240,14 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     country_edit_->setPlaceholderText(tr("e.g. India, Taiwan, United States"));
     connect(country_edit_, &QLineEdit::returnPressed, this, &ResearchWorkspaceScreen::open_country);
     country_row->addWidget(country_edit_, 1);
-    auto* country_button = new QPushButton(tr("BUILD COUNTRY DOSSIER"), country_panel);
+    auto* country_button = new QPushButton(tr("LOOK UP"), country_panel);
     country_button->setObjectName(QStringLiteral("researchSecondary"));
     country_button->setCursor(Qt::PointingHandCursor);
     connect(country_button, &QPushButton::clicked, this, &ResearchWorkspaceScreen::open_country);
     country_row->addWidget(country_button);
     country_layout->addLayout(country_row);
     lookup_grid->addWidget(country_panel, 0, 1);
-    page_layout->addLayout(lookup_grid);
+    research_layout->addLayout(lookup_grid);
 
     // ── Company snapshot (explicitly fetched by the user) ────────────────────
     company_snapshot_panel_ = new QFrame(page);
@@ -274,13 +304,13 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
     company_snapshot_status_->setWordWrap(true);
     snapshot_layout->addWidget(company_snapshot_status_);
     company_snapshot_panel_->hide();
-    page_layout->addWidget(company_snapshot_panel_);
+    research_layout->addWidget(company_snapshot_panel_);
 
-    build_dossier_timeline(page_layout);
-    build_monitoring_panel(page_layout);
+    build_dossier_timeline(research_layout);
+    build_monitoring_panel(monitor_layout);
 
     // ── Existing research modules ────────────────────────────────────────────
-    auto* modules_panel = new QFrame(page);
+    auto* modules_panel = new QFrame(modules_tab);
     modules_panel->setObjectName(QStringLiteral("researchPanel"));
     auto* modules_layout = new QVBoxLayout(modules_panel);
     modules_layout->setContentsMargins(16, 14, 16, 16);
@@ -341,10 +371,10 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
                QStringLiteral("data_sources"), QString());
 
     modules_layout->addLayout(modules_grid);
-    page_layout->addWidget(modules_panel);
+    modules_tab_layout->addWidget(modules_panel);
 
     // ── Query starters ───────────────────────────────────────────────────────
-    auto* starters_panel = new QFrame(page);
+    auto* starters_panel = new QFrame(research_tab);
     starters_panel->setObjectName(QStringLiteral("researchPanel"));
     auto* starters_layout = new QVBoxLayout(starters_panel);
     starters_layout->setContentsMargins(16, 13, 16, 13);
@@ -377,7 +407,7 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
         starters_grid->addWidget(button, i / 2, i % 2);
     }
     starters_layout->addLayout(starters_grid);
-    page_layout->addWidget(starters_panel);
+    research_layout->addWidget(starters_panel);
 
     auto* footer = new QLabel(
         tr("SOURCE DISCIPLINE  ·  Check provider, geography, observation time, delay, historical coverage and usage terms. "
