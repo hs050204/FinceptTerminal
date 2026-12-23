@@ -56,6 +56,9 @@ class ResearchWorkspaceScreen : public QWidget {
     void refresh_dossier_news(bool force);
     void load_dossier_articles(const QVector<services::NewsArticle>& articles);
     void on_geopolitics_events(const services::geo::EventsPage& page);
+    void fetch_country_hdx();
+    void on_hdx_results(const QString& context, const QVector<services::geo::HDXDataset>& datasets);
+    void on_hdx_error(const QString& context, const QString& message);
     void render_dossier_timeline();
     void open_timeline_link(int row, int column);
     void fetch_country_events();
@@ -90,7 +93,12 @@ class ResearchWorkspaceScreen : public QWidget {
     QPushButton* dossier_geo_button_ = nullptr;
     QPushButton* dossier_geopolitics_button_ = nullptr;
     QPushButton* dossier_maritime_button_ = nullptr;
+    QPushButton* dossier_hdx_button_ = nullptr;
+    QLabel* dossier_hdx_status_ = nullptr;
+    QTableWidget* dossier_hdx_table_ = nullptr;
     QTableWidget* dossier_timeline_ = nullptr;
+    QString active_hdx_context_;
+    quint64 hdx_request_serial_ = 0;
     QString active_entity_;
     QString active_entity_name_;
     bool active_entity_is_country_ = false;
