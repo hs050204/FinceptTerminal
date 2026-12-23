@@ -108,6 +108,7 @@ class ResearchWorkspaceScreen : public QWidget {
     QWidget* dossier_macro_tab_ = nullptr;
     QWidget* dossier_trade_tab_ = nullptr;
     QString active_public_data_context_;
+    quint64 country_data_run_serial_ = 0;
     QString country_list_request_id_;
     QString worldbank_macro_request_id_;
     QString comtrade_exports_request_id_;
