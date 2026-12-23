@@ -103,7 +103,6 @@ class ResearchWorkspaceScreen : public QWidget {
     QPushButton* dossier_refresh_button_ = nullptr;
     QPushButton* dossier_geo_button_ = nullptr;
     QPushButton* dossier_geopolitics_button_ = nullptr;
-    QPushButton* dossier_maritime_button_ = nullptr;
     QPushButton* dossier_hdx_button_ = nullptr;
     QPushButton* dossier_public_data_button_ = nullptr;
     QTabWidget* dossier_sources_tabs_ = nullptr;
