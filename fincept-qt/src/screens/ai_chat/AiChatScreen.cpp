@@ -401,6 +401,17 @@ bool AiChatScreen::open_section(const QString& section, const QString& focus) {
     // (on_session_selected). Validated before anything changes.
     const QString raw = section.trimmed();
     const QString key = raw.toLower();
+    if (key == QLatin1String("research_prompt")) {
+        const QString prompt = focus.trimmed();
+        if (prompt.isEmpty() || !composer_ || streaming_)
+            return false;
+        // A research hand-off starts a clean conversation where appropriate,
+        // then fills the composer. The user still presses SEND explicitly.
+        on_new_session();
+        composer_->set_text(prompt);
+        composer_->focus_editor();
+        return true;
+    }
     if (key == QLatin1String("new")) {
         on_new_session();
         return true;
