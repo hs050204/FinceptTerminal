@@ -1,6 +1,11 @@
 #pragma once
 
+#include "services/geopolitics/GeopoliticsTypes.h"
+#include "services/news/NewsService.h"
+
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 
@@ -9,6 +14,8 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QPlainTextEdit;
+class QTableWidget;
+class QTimer;
 
 namespace fincept::screens {
 
@@ -30,6 +37,36 @@ class ResearchWorkspaceScreen : public QWidget {
     void draft_in_ai_chat();
     void set_example_prompt(const QString& prompt);
 
+
+    struct TimelineItem {
+        qint64 timestamp = 0;
+        QString source;
+        QString category;
+        QString headline;
+        QString location;
+        QString summary;
+        QString url;
+    };
+
+    void build_dossier_timeline();
+    void build_monitoring_panel();
+    void refresh_dossier_news(bool force);
+    void load_dossier_articles(const QVector<services::NewsArticle>& articles);
+    void on_geopolitics_events(const services::geo::EventsPage& page);
+    void render_dossier_timeline();
+    void open_timeline_link(int row, int column);
+    void fetch_country_events();
+    void refresh_monitor_table();
+    void add_monitor();
+    void toggle_monitor(const QString& id);
+    void delete_monitor(const QString& id);
+    void refresh_monitoring();
+    void process_monitor_articles(const QVector<services::NewsArticle>& articles, bool allow_notifications);
+    void add_monitor_alert(const services::NewsMonitor& monitor, const services::NewsArticle& article);
+    void render_monitor_alerts();
+    void persist_alert_keys();
+    void refresh_monitor_timer();
+
     QLineEdit* company_edit_ = nullptr;
     QLineEdit* country_edit_ = nullptr;
     QPushButton* company_fetch_button_ = nullptr;
@@ -41,6 +78,35 @@ class ResearchWorkspaceScreen : public QWidget {
     QString company_requested_symbol_;
     quint64 company_request_serial_ = 0;
     QPlainTextEdit* prompt_edit_ = nullptr;
+
+    // Unified company/country dossier and source-linked event timeline.
+    QFrame* dossier_panel_ = nullptr;
+    QLabel* dossier_title_ = nullptr;
+    QLabel* dossier_status_ = nullptr;
+    QPushButton* dossier_refresh_button_ = nullptr;
+    QPushButton* dossier_geo_button_ = nullptr;
+    QPushButton* dossier_geopolitics_button_ = nullptr;
+    QPushButton* dossier_maritime_button_ = nullptr;
+    QTableWidget* dossier_timeline_ = nullptr;
+    QString active_entity_;
+    QString active_entity_name_;
+    bool active_entity_is_country_ = false;
+    QString active_geo_request_key_;
+    QVector<TimelineItem> timeline_items_;
+
+    // Persistent keyword monitors evaluate newly fetched RSS articles.
+    QLineEdit* monitor_label_edit_ = nullptr;
+    QLineEdit* monitor_keywords_edit_ = nullptr;
+    QPushButton* monitor_add_button_ = nullptr;
+    QPushButton* monitor_refresh_button_ = nullptr;
+    QLabel* monitor_status_ = nullptr;
+    QTableWidget* monitor_table_ = nullptr;
+    QTableWidget* monitor_alert_table_ = nullptr;
+    QTimer* monitor_timer_ = nullptr;
+    QVector<services::NewsArticle> latest_monitor_articles_;
+    QSet<QString> alerted_keys_;
+    QStringList alerted_key_order_;
+    bool monitor_bootstrapped_ = false;
 };
 
 } // namespace fincept::screens
