@@ -322,9 +322,20 @@ RunGate gate_run(const RunCall& call) {
         classify_args << QString::fromUtf8(call.stdin_data);
     g.risk = classify(call.key, classify_args, call.runs_code, &g.moves_money);
     if (g.risk == ScriptRisk::Blocked) {
-        g.moves_money = false;
-        g.refusal = QStringLiteral("\"%1\" cannot be run from here (arbitrary-code, maintenance or test script).")
-                        .arg(call.key);
+        // Preserve the reason a command was blocked so callers and audit UI can
+        // distinguish a prohibited order from an arbitrary-code / maintenance script.
+        if (g.moves_money) {
+            QString venue = order_venue(call.key, classify_args);
+            if (venue.isEmpty())
+                venue = QStringLiteral("the exchange or broker it connects to");
+            g.refusal = QStringLiteral("Refused: \"%1\" sends orders straight to %2 (LIVE, real money). "
+                                       "This build is PAPER-only; it may not place, change or cancel a real order. "
+                                       "Nothing was sent.")
+                            .arg(call.key, venue);
+        } else {
+            g.refusal = QStringLiteral("\"%1\" cannot be run from here (arbitrary-code, maintenance or test script).")
+                            .arg(call.key);
+        }
         return g;
     }
     if (g.risk != ScriptRisk::Sensitive) {
