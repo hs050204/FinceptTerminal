@@ -53,6 +53,10 @@ class GeopoliticsService : public QObject, public fincept::datahub::Producer {
     void search_hdx_conflicts(int limit = kHdxDefaultLimit);
     void search_hdx_humanitarian(int limit = kHdxDefaultLimit);
     void search_hdx_by_country(const QString& country, int limit = kHdxDefaultLimit);
+    /// Same public country search with a caller-specific result context. This
+    /// prevents unrelated HDX country searches in other screens from repainting
+    /// a workspace dossier that is waiting for a different country.
+    void search_hdx_by_country(const QString& country, int limit, const QString& result_context);
     void search_hdx_by_topic(const QString& topic, int limit = kHdxDefaultLimit);
     void search_hdx_advanced(const QString& query, int limit = kHdxDefaultLimit);
     /// Datasets published by one HDX organisation (`org_slug`, e.g. "unhcr");
