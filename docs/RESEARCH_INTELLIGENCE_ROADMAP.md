@@ -6,23 +6,23 @@ Build a native macOS research workstation on top of Fincept Terminal. Keep Fince
 
 The fork is not a promise that every data feed is free, global, real-time or available without credentials. Source coverage, delays, usage limits and licences must be visible in the product.
 
-## Implemented: Research Workspace v1
+## Implemented: Research Workspace v2
 
-The first visible workspace is now implemented on `work/research-intelligence`:
+The native Research Workspace is integrated on `work/research-intelligence`:
 
-- A Research Workspace landing screen is registered in the native screen router and exposed in Navigate, Float Panel and Quick Switch.
-- Fresh, unrestored windows open on Research Workspace instead of the generic dashboard.
-- Company/ticker lookup hands the symbol to the existing Equity Research screen through the app's symbol-link mechanism.
-- Country/region lookup opens Geopolitics with its country filter prefilled. It does not click APPLY FILTERS or initiate a provider request.
-- Module cards open the existing Equity Research, Economics, Geopolitics, Maritime, News, Relationship Map, Markets and Data Sources screens.
-- Research starters populate a natural-language question. DRAFT IN AI CHAT opens AI Chat with a new prompt draft; the user must press SEND.
-- The interface labels local-paper-only execution and reminds users that provider coverage, freshness, licensing and cost vary.
+- The workspace is registered in the dock router and exposed in Navigate, Float Panel and Quick Switch. Fresh windows open on it; a one-time migration redirects a Dashboard-only saved layout.
+- Company lookup displays the existing Yahoo Finance / SEC EDGAR snapshot, including the financial fields the configured source returns, and builds a ticker/name-filtered RSS timeline. FULL RESEARCH still opens the deeper native Equity Research screen.
+- Country lookup builds a country dossier in the workspace from matching RSS coverage. A separate, clearly labelled button fetches country-filtered geopolitics events (the endpoint is documented by the service as a 3-credit request). The returned events are merged into the same timeline.
+- Timeline rows show observation time, source, type, location and headline. Double-click opens the original source URL. Missing dates stay marked as undated; the UI does not fabricate event times.
+- Persistent keyword monitors use the existing NewsMonitorService / SQLite repository. They scan new RSS results, deduplicate alert keys across restarts, and can send through the existing News Alert notification pipeline when that trigger is enabled in Settings.
+- Enabled monitors trigger a 10-minute RSS refresh while the Research Workspace screen has been materialized and the app is running. Monitoring does not run after the app exits.
+- Research starters still populate AI Chat as a draft. The user presses SEND. Existing Economics, Geopolitics, Maritime, Relationship Map and other screens remain available as linked specialist modules.
 
-This is an integration shell over existing modules. It is not yet the unified dossier/event platform described in Phases 3 and 4. In particular, company-to-geopolitical exposure joins, a consolidated event timeline, maritime-to-company joins, saved research monitors and source-level provenance/freshness panels remain unimplemented. The connector inventory has not yet been audited or tested source by source.
+This is an integrated research workflow, not a complete intelligence graph. The unified timeline currently joins the RSS article corpus and the geopolitics news-events source. It does not claim that every provider covers every country or that every event can be linked to a listed company. There is no automatic AIS bounding-box inference from a country name. Maritime, macro/trade analysis, HDX, filings, ownership, peers and deeper valuation remain available in their respective modules, but their records are not yet joined into one dossier.
 
 ### Verification status
 
-The preceding macOS build compiled and launched on Apple Silicon after the code-signing fix. The Research Workspace commits were made after that build and still require a fresh native compile and runtime check. No claim is made that the new screen has compiled successfully yet.
+The source changes are committed but have not been compiled on the user's Mac. No successful CI run or native runtime verification is available for this revision. Treat this code as requiring a fresh macOS rebuild and functional test before relying on alerts or data results.
 
 ## Starting point
 
@@ -45,18 +45,18 @@ The first stage is therefore integration and verification, not a ground-up rewri
 | Research area | Existing foundation | Work still required |
 |---|---|---|
 | Equities and exchanges | Markets, equity research, company snapshots, screeners and country/region services | Verify country-by-country symbol coverage, quote delays, exchange mappings and corporate-action quality |
-| Company intelligence | Filings, financials, earnings, ownership, peers, valuation, DCF, news and sentiment | Add a unified company dossier, timeline and source-linked evidence trail |
+| Company intelligence | Filings, financials, earnings, ownership, peers, valuation, DCF, news and sentiment | Extend the current snapshot + RSS dossier with filings, ownership, peers and source-backed exposure joins |
 | Macro and central banks | Economics screens and FRED/IMF/BLS/World Bank/Eurostat-type connectors | Normalize series metadata, units, frequency, revisions and release dates |
 | FX, rates and fixed income | Market and economics connectors; bond-related instrument support | Audit government-bond yield coverage, curve construction, credit spreads and historical depth |
 | Commodities and energy | Commodity, energy and agriculture data integrations | Verify source licensing, instrument coverage, unit conversion and update cadence |
 | Crypto | Spot and derivatives market services, exchange connectors and wallet read views | Separate market research from transaction execution; improve on-chain source coverage and data timestamps |
 | Derivatives and quantitative research | Options/futures, technical studies, backtesting, QuantLib and notebooks | Cross-asset contract metadata, clean survivorship assumptions and reproducible backtest settings |
-| Geopolitics and country risk | Conflict/HDX data, trade analysis, relationships and news | Build an event taxonomy, country/entity links, confidence levels and an auditable event-to-market workflow |
+| Geopolitics and country risk | Conflict/HDX data, trade analysis, relationships and news | Current timeline merges RSS and conflict events; still add event confidence, structured entity links and a joined event-to-market workflow |
 | Maritime and logistics | Maritime screen, AIS services and ports catalogue | Show source coverage and last-seen timestamps; add chokepoint, port and vessel-to-company joins where source data supports them |
 | Satellite and aviation | Satellite/aviation-related connectors | Verify provider access, geographic coverage, historical depth and imagery/data terms |
 | Agriculture, weather and minerals | Weather, agriculture, energy and commodity connectors | Add common geographic identifiers, units, time ranges and source-specific limits |
 | Corporate networks | Relationship mapping, M&A and company data services | Add structured patents, public-contract and litigation sources only after licensing and coverage review |
-| News and monitoring | News screen, feeds, notifications and AI tools | Unified entity tagging, event deduplication, user-defined monitors and source/date provenance |
+| News and monitoring | News screen, feeds, notifications and AI tools | Persistent RSS keyword monitors and alert deduplication are in place; extend entity tagging and multi-source deduplication |
 | Portfolio and simulation | Portfolio, watchlists, alerts and local paper trading | Keep all order mutations isolated to the local simulator; verify all direct broker and wallet paths |
 | Natural-language research | AI Chat, tool-calling loop, Python scripts and MCP | Add a research-oriented prompt/preset, reliable intent-to-connector routing, citations, timestamps and explicit missing-data messages |
 
@@ -109,16 +109,17 @@ Do not download a model or select a model size until the machine's unified memor
 - Label sources and returned observations in the UI.
 
 ### Phase 3 — Unified research workspace
-- Build a company dossier from existing filings, financials, valuation, peers, news and ownership data.
-- Add a country/region dossier from macro, trade, risk, conflict and news data.
-- Add an event timeline with entity linking and source provenance.
-- Add a maritime/logistics view linking vessels, ports, routes and exposed companies where data is available.
+- [x] Add a company snapshot dossier and ticker/name-filtered RSS coverage.
+- [x] Add a country dossier with RSS coverage and an explicit, credit-metered geopolitics event fetch.
+- [x] Merge RSS and geopolitics records into one source-linked timeline.
+- [ ] Join filings, ownership, peers, macro series, trade data, HDX and maritime observations into the dossier only where source identifiers support a defensible link.
+- [ ] Add a maritime/logistics view linking vessels, ports, routes and exposed companies where data is available.
 
 ### Phase 4 — Research query and monitoring
-- Add a research-specific AI mode and prompt.
-- Route natural-language requests to a small, relevant set of read-only tools.
-- Add source-linked answers, retrieval timestamps and explicit partial-coverage messages.
-- Add saved queries, watchlists and event alerts.
+- [x] Add a research landing composer and source-discipline instructions for AI Chat; sending remains user-controlled.
+- [ ] Route natural-language requests to a small, relevant set of read-only tools with structured citations and source timestamps.
+- [x] Add persistent RSS keyword monitors, deduplicated matches and an app-running 10-minute refresh while the workspace is materialized.
+- [ ] Add geopolitics, macro and maritime monitor providers, saved natural-language queries and cross-source event deduplication.
 
 ### Phase 5 — Quality and release
 - Add repeatable data fixtures and connector tests.
