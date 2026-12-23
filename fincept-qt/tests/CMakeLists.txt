@@ -109,6 +109,10 @@ endfunction()
 fincept_add_test(tst_research_query_plan
     tst_research_query_plan.cpp)
 
+# Cross-provider alert deduplication — exact normalized headline + UTC day.
+fincept_add_test(tst_research_monitor_dedupe
+    tst_research_monitor_dedupe.cpp)
+
 
 # src/trading/brokers/BrokerModifyFields.h — header-only, zero app sources.
 fincept_add_test(tst_broker_modify_fields
