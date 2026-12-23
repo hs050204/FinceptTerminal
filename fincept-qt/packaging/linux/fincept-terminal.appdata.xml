@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.fincept.terminal.community</id>
-  <name>Fincept Terminal</name>
+  <id>com.fincept.terminal.research</id>
+  <name>Fincept Terminal Research</name>
   <summary>Professional financial intelligence terminal</summary>
   <developer id="in.fincept">
     <name>Fincept Corporation</name>
@@ -23,7 +23,7 @@
       <li>Geopolitics, prediction markets (Polymarket), maritime tracking</li>
     </ul>
   </description>
-  <launchable type="desktop-id">fincept-terminal-community.desktop</launchable>
+  <launchable type="desktop-id">fincept-terminal-research.desktop</launchable>
   <url type="homepage">https://github.com/Fincept-Corporation/FinceptTerminal</url>
   <url type="bugtracker">https://github.com/Fincept-Corporation/FinceptTerminal/issues</url>
   <url type="help">https://discord.gg/ae87a8ygbN</url>
