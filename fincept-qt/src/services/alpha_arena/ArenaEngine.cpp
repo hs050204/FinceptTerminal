@@ -62,7 +62,10 @@ void ArenaEngine::init() {
 void ArenaEngine::dismiss_crash_recovery(const QString& id) {
     crash_pending_.removeAll(id);
     ArenaStore::instance().set_competition_status(id, "ended");
-    ArenaStore::instance().set_competition_paper_only(id);
+    // Preserve the historical live_mode marker on legacy live rows so the UI
+    // can label them as old live records rather than misreport them as paper.
+    if (auto comp = ArenaStore::instance().competition(id); comp.is_ok() && !comp.value().live_mode)
+        ArenaStore::instance().set_competition_paper_only(id);
     emit competition_status_changed(id, "ended");
 }
 
@@ -119,7 +122,8 @@ Result<void> ArenaEngine::start(const QString& competition_id) {
             "Live execution is disabled in this fork, so the competition was stopped and was not resumed. "
             "Check the Hyperliquid account separately for any positions opened by the older build.");
         ArenaStore::instance().set_competition_status(competition_id, QStringLiteral("ended"));
-        ArenaStore::instance().set_competition_paper_only(competition_id);
+        // Keep the historical live_mode flag for truthful UI labelling. The
+        // start path will reject this row every time and never re-enable it.
         if (auto pending = ArenaStore::instance().hitl_pending_for(competition_id); pending.is_ok()) {
             for (const auto& approval : pending.value()) {
                 ArenaStore::instance().insert_event(
