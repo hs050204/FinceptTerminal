@@ -199,12 +199,14 @@ ArenaStore& ArenaStore::instance() {
 
 Result<QString> ArenaStore::insert_competition(const ArenaConfig& cfg) {
     const QString id = make_id();
+    // This fork only creates local simulation competitions. Ignore venue/live
+    // values supplied by stale databases or older UI clients.
     auto r = db().execute("INSERT INTO arena_competitions (id, name, status, venue, instruments_json,"
                           " capital_per_agent, cadence_seconds, max_leverage, system_prompt_override,"
                           " live_mode, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                          {id, nn(cfg.name), QStringLiteral("created"), nn(cfg.venue),
+                          {id, nn(cfg.name), QStringLiteral("created"), QStringLiteral("paper"),
                            instruments_to_json(cfg.instruments), cfg.capital_per_agent, cfg.cadence_seconds,
-                           cfg.max_leverage, nn(cfg.system_prompt_override), cfg.live_mode ? 1 : 0, now_millis()});
+                           cfg.max_leverage, nn(cfg.system_prompt_override), 0, now_millis()});
     if (r.is_err())
         return Result<QString>::err(r.error());
     for (const auto& spec : cfg.agents) {
@@ -231,6 +233,10 @@ Result<QVector<CompetitionRow>> ArenaStore::list_competitions() {
 
 Result<void> ArenaStore::set_competition_status(const QString& id, const QString& status) {
     return exec_write("UPDATE arena_competitions SET status = ? WHERE id = ?", {nn(status), id});
+}
+
+Result<void> ArenaStore::set_competition_paper_only(const QString& id) {
+    return exec_write("UPDATE arena_competitions SET venue = 'paper', live_mode = 0 WHERE id = ?", {id});
 }
 
 Result<void> ArenaStore::set_competition_timestamps(const QString& id, qint64 started_at, qint64 ended_at) {
