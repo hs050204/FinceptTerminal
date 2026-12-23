@@ -5,9 +5,6 @@
 #include "services/alpha_arena/ArenaMarketData.h"
 #include "services/alpha_arena/ArenaModelRegistry.h"
 #include "services/alpha_arena/ArenaPrompts.h"
-#include "services/alpha_arena/HyperliquidLiveVenue.h"
-#include "storage/secure/SecretMigration.h"
-#include "storage/secure/SecureStorage.h"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -91,7 +88,10 @@ Result<QString> ArenaEngine::create_competition(const ArenaConfig& cfg) {
         return Result<QString>::err("select at least one model");
     if (cfg.instruments.isEmpty())
         return Result<QString>::err("select at least one instrument");
-    return ArenaStore::instance().insert_competition(cfg);
+    ArenaConfig paper_cfg = cfg;
+    paper_cfg.venue = QStringLiteral("paper");
+    paper_cfg.live_mode = false;
+    return ArenaStore::instance().insert_competition(paper_cfg);
 }
 
 Result<void> ArenaEngine::start(const QString& competition_id) {
@@ -107,44 +107,46 @@ Result<void> ArenaEngine::start(const QString& competition_id) {
     if (comp_r.is_err())
         return Result<void>::err(comp_r.error());
     comp_ = comp_r.value();
+
+    // Legacy live competitions may have opened real Hyperliquid positions in an
+    // older build. Do not resume them as a paper ledger: that could leave remote
+    // positions unmanaged. Stop the local row, clear saved approvals and require
+    // the user to inspect any old exchange position outside this app.
+    if (comp_.live_mode) {
+        const QString refusal = QStringLiteral(
+            "This competition was previously configured for LIVE Hyperliquid trading. "
+            "Live execution is disabled in this fork, so the competition was stopped and was not resumed. "
+            "Check the Hyperliquid account separately for any positions opened by the older build.");
+        ArenaStore::instance().set_competition_status(competition_id, QStringLiteral("ended"));
+        ArenaStore::instance().set_competition_paper_only(competition_id);
+        if (auto pending = ArenaStore::instance().hitl_pending_for(competition_id); pending.is_ok()) {
+            for (const auto& approval : pending.value()) {
+                ArenaStore::instance().insert_event(
+                    competition_id, approval.agent_id, QStringLiteral("live_approval_discarded_paper_only"),
+                    QString::fromUtf8(QJsonDocument(QJsonObject{{"approval_id", approval.id},
+                                                                {"reason", refusal}})
+                                          .toJson(QJsonDocument::Compact)));
+                ArenaStore::instance().delete_hitl_pending(approval.id);
+            }
+        }
+        crash_pending_.removeAll(competition_id);
+        return Result<void>::err(refusal);
+    }
+
+    // Persist the paper-only venue even for old rows created by another build.
+    comp_.venue = QStringLiteral("paper");
+    comp_.live_mode = false;
+    if (auto policy = ArenaStore::instance().set_competition_paper_only(competition_id); policy.is_err())
+        return Result<void>::err(policy.error());
+
     auto agents_r = ArenaStore::instance().agents_for(competition_id);
     if (agents_r.is_err())
         return Result<void>::err(agents_r.error());
     agents_ = agents_r.value();
     active_id_ = competition_id;
-    crash_pending_.removeAll(competition_id); // resuming clears the pending-recovery flag
+    crash_pending_.removeAll(competition_id);
     limits_.max_leverage = comp_.max_leverage;
-    if (comp_.venue == QLatin1String("hyperliquid") && comp_.live_mode) {
-        // The wizard's gate dialog ran before the competition existed and stored
-        // the agent wallet key under ".../pending" — move it to this competition's
-        // handle so the live venue's signer can find it. A wallet key may be the
-        // only copy: write -> read back -> compare -> only then delete the pending
-        // one; an unreadable slot, or a competition handle that already holds a
-        // DIFFERENT key, leaves both as they are (retried at the next resume).
-        namespace sm = fincept::secret_migration;
-        auto& ss = SecureStorage::instance();
-        const QString pending_handle = QStringLiteral("alpha_arena/agent_key/pending");
-        const QString comp_handle = QStringLiteral("alpha_arena/agent_key/%1").arg(competition_id);
-        const SecretRead pending = ss.read(pending_handle);
-        const sm::OldCopy old = pending.failed()
-                                    ? sm::OldCopy::unreadable(QString::fromLatin1(pending.error_name()))
-                                    : sm::OldCopy::present(pending.found() ? pending.value : QString());
-        sm::Io io;
-        io.read_stored = [&ss, comp_handle]() { return ss.read(comp_handle); };
-        io.write_stored = [&ss, comp_handle](const QString& v) { return ss.store(comp_handle, v); };
-        io.delete_old = [&ss, pending_handle]() { return ss.remove(pending_handle); };
-        const sm::Outcome moved = sm::run(old, sm::OnConflict::KeepBoth, io);
-        LOG_TRANSITION(TAG, QStringLiteral("agent_key_rekey|") + competition_id, moved.pending(),
-                       moved.pending() ? LogLevel::Error : LogLevel::Info,
-                       moved.pending() ? logf("Live wallet key not moved to the competition yet, the pending copy is kept",
-                                              {{"competition", competition_id},
-                                               {"reason", sm::failure_name(moved.failure)},
-                                               {"error", moved.detail.left(200)}})
-                                       : logf("Live wallet key moved to the competition", {{"competition", competition_id}}));
-        venue_ = std::make_unique<HyperliquidLiveVenue>(ArenaStore::instance(), competition_id);
-    } else {
-        venue_ = std::make_unique<PaperExchange>(ArenaStore::instance(), competition_id);
-    }
+    venue_ = std::make_unique<PaperExchange>(ArenaStore::instance(), competition_id);
     venue_->load();
     auto seq_r = ArenaStore::instance().last_round_seq(competition_id);
     round_seq_ = seq_r.is_ok() ? seq_r.value() : 0;
@@ -159,20 +161,15 @@ Result<void> ArenaEngine::start(const QString& competition_id) {
     // an app restart must not lose them. resume_after_hitl re-checks agent
     // status and executes at the venue's CURRENT marks, so an old seq is safe.
     pending_hitl_.clear();
+    // HITL approvals belonged to live execution. They are discarded instead of
+    // being re-surfaced as actionable controls in a paper-only build.
     if (auto hitl_r = ArenaStore::instance().hitl_pending_for(competition_id); hitl_r.is_ok())
         for (const auto& h : hitl_r.value()) {
-            PendingApproval pa;
-            pa.id = h.id;
-            pa.agent_id = h.agent_id;
-            pa.seq = h.round_seq;
-            pa.action.kind = h.kind == QLatin1String("close") ? ActionKind::Close : ActionKind::Open;
-            pa.action.coin = h.coin;
-            pa.action.side = h.side;
-            pa.action.size_usd = h.size_usd;
-            pa.action.leverage = h.leverage;
-            pa.action.reason = h.reason;
-            pending_hitl_.append(pa);
-            emit hitl_requested(pa.id, pa.agent_id, approval_summary(pa.action));
+            ArenaStore::instance().insert_event(
+                competition_id, h.agent_id, QStringLiteral("approval_discarded_paper_only"),
+                QString::fromUtf8(QJsonDocument(QJsonObject{{"approval_id", h.id}})
+                                      .toJson(QJsonDocument::Compact)));
+            ArenaStore::instance().delete_hitl_pending(h.id);
         }
     timer_->start(comp_.cadence_seconds * 1000);
     marks_timer_->start(marks_interval_ms_); // between-round live marks
