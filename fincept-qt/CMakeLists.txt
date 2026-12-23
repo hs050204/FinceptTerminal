@@ -1914,6 +1914,7 @@ set(SCREEN_SOURCES
     src/screens/screener/ScreenerScreen.cpp
     src/screens/screener/ScreenerResultsModel.cpp
     src/screens/screener/ScreenerCriteriaBuilder.cpp
+    src/screens/research_workspace/ResearchWorkspaceScreen.cpp
     src/screens/docs/DocsScreen_Pages_Intro.cpp
     src/screens/docs/DocsScreen_Pages_Trading.cpp
     src/screens/docs/DocsScreen_Pages_Data.cpp
@@ -2623,6 +2624,7 @@ set(APP_SOURCES
 # collide when batched, and many use QLineEdit/etc without explicit includes.
 # Infrastructure layers (core, network, auth, storage, services) still benefit from unity.
 set_source_files_properties(
+    src/screens/research_workspace/ResearchWorkspaceScreen.cpp
     src/screens/about/AboutScreen.cpp
     src/screens/agent_config/AgentChatPanel.cpp
     src/screens/agent_config/AgentConfigScreen.cpp
