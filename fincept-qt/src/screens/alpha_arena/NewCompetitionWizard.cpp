@@ -1,10 +1,7 @@
 #include "screens/alpha_arena/NewCompetitionWizard.h"
 #include "ui/theme/Theme.h"
 
-#include "screens/alpha_arena/panels/Geofence.h"
-#include "screens/alpha_arena/panels/LiveModeGateDialog.h"
 #include "services/llm/ProviderCatalog.h"
-#include "trading/exchanges/hyperliquid/HyperliquidSigner.h"
 #include "ui/widgets/ModelBadge.h"
 
 #include <QColor>
@@ -390,15 +387,9 @@ void NewCompetitionWizard::build_step2() {
     av->addWidget(custom_prompt_);
     auto* vh = new QHBoxLayout;
     venue_paper_ = new QRadioButton(tr("Paper (real market data, simulated fills)"));
-    // Live mode is offered only when the Hyperliquid signer can actually place an
-    // order. It used to be selectable and then refused at "Create" with a dialog.
-    const bool live_available = fincept::trading::hyperliquid::HyperliquidSigner::is_wired();
-    venue_live_ = new QRadioButton(live_available ? tr("Hyperliquid LIVE (real funds)")
-                                                  : tr("Hyperliquid LIVE — not available in this build"));
-    venue_live_->setEnabled(live_available);
-    if (!live_available)
-        venue_live_->setToolTip(tr("The live order path is not production-ready yet. Paper mode uses the same live "
-                                   "Hyperliquid market data with simulated fills."));
+    venue_live_ = new QRadioButton(tr("Live trading disabled in this paper-only build"));
+    venue_live_->setEnabled(false);
+    venue_live_->setToolTip(tr("This fork does not place live orders or mirror simulated fills to an exchange."));
     venue_paper_->setChecked(true);
     vh->addWidget(venue_paper_);
     vh->addWidget(venue_live_);
@@ -460,33 +451,9 @@ void NewCompetitionWizard::on_next_or_create() {
         a.source_ref = o.source_ref;
         cfg_.agents.append(a);
     }
-    if (venue_live_->isChecked()) {
-        if (!engage_live_gates())
-            return; // stays on the wizard
-        cfg_.venue = QStringLiteral("hyperliquid");
-        cfg_.live_mode = true; // carried from the START (fixes the old ordering bug)
-    }
+    cfg_.venue = QStringLiteral("paper");
+    cfg_.live_mode = false;
     accept();
-}
-
-bool NewCompetitionWizard::engage_live_gates() {
-    if (!fincept::trading::hyperliquid::HyperliquidSigner::is_wired()) {
-        QMessageBox::critical(this, windowTitle(),
-                              tr("Live trading on Hyperliquid is not yet available in this build — paper mode is "
-                                 "fully supported. (Live mode is disabled so no real wallet key is stored for a "
-                                 "path that cannot execute a trade.)"));
-        return false;
-    }
-#ifndef FINCEPT_UNSAFE_DISABLE_GEOFENCE
-    if (is_jurisdiction_blocked(QLocale::system().territory())) {
-        QMessageBox::critical(this, windowTitle(), tr("Live mode is unavailable in your jurisdiction."));
-        return false;
-    }
-#endif
-    // competition id doesn't exist yet — gate stores the wallet key under the
-    // name we pass; engine re-keys it after create (Task 6).
-    LiveModeGateDialog dlg(QStringLiteral("pending"), this);
-    return dlg.exec() == QDialog::Accepted;
 }
 
 fincept::arena::ArenaConfig NewCompetitionWizard::config() const {
