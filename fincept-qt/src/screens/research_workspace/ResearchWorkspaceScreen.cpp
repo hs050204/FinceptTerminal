@@ -439,11 +439,31 @@ ResearchWorkspaceScreen::ResearchWorkspaceScreen(QWidget* parent) : QWidget(pare
                 self->process_monitor_articles(articles, false); // baseline only; no historical alerts
                 if (!self->active_entity_.isEmpty())
                     self->load_dossier_articles(articles);
+            } else if (self->monitor_status_) {
+                self->monitor_status_->setText(tr("Stored news could not be loaded; establishing a fresh RSS baseline."));
             }
-            self->monitor_bootstrapped_ = true;
-            self->refresh_monitor_timer();
-            if (!services::NewsMonitorService::instance().get_monitors().isEmpty())
-                self->refresh_monitoring();
+
+            bool has_enabled_monitors = false;
+            for (const auto& monitor : services::NewsMonitorService::instance().get_monitors())
+                has_enabled_monitors = has_enabled_monitors || (monitor.enabled && !monitor.keywords.isEmpty());
+            if (!has_enabled_monitors) {
+                self->monitor_bootstrapped_ = true;
+                self->refresh_monitor_timer();
+                return;
+            }
+
+            // Establish a current-feed baseline without alerting on old stories.
+            services::NewsService::instance().fetch_all_news_progressive(
+                false, [self](bool feed_ok, QVector<services::NewsArticle> current) {
+                    if (!self)
+                        return;
+                    if (feed_ok)
+                        self->process_monitor_articles(current, false);
+                    else if (self->monitor_status_)
+                        self->monitor_status_->setText(tr("RSS baseline failed; monitoring will remain paused until a successful refresh."));
+                    self->monitor_bootstrapped_ = feed_ok;
+                    self->refresh_monitor_timer();
+                });
         });
 
     connect(&ui::ThemeManager::instance(), &ui::ThemeManager::appearance_settled,
