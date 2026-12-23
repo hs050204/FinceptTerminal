@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QAbstractItemView>
 #include <QDateTime>
+#include <QDate>
 #include <QDesktopServices>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -1667,7 +1668,9 @@ void ResearchWorkspaceScreen::fetch_country_hdx() {
     dossier_hdx_status_->setText(
         tr("Searching the public HDX dataset catalogue for %1. Results are dataset metadata, not live incident counts.")
             .arg(active_entity_));
+    dossier_hdx_status_->show();
     dossier_hdx_table_->setRowCount(0);
+    dossier_hdx_table_->show();
 
     services::geo::GeopoliticsService::instance().search_hdx_by_country(
         active_entity_, 20, active_hdx_context_);
