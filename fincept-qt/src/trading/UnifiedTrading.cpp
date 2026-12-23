@@ -827,6 +827,13 @@ UnifiedOrderResponse UnifiedTrading::cancel_order(const QString& order_id) {
         return {false, "", "No active trading session", ""};
     }
 
+    if (session_->mode != "paper") {
+        const QString refusal = QStringLiteral("Paper-only policy: broker order cancellation is disabled.");
+        ut_audit_action("Order cancel rejected", session_->broker, QString(), session_->mode,
+                        {{"order_id", order_id}, {"reason", refusal}});
+        return {false, order_id, refusal, session_->mode};
+    }
+
     if (session_->mode == "paper") {
         try {
             pt_cancel_order(order_id);
