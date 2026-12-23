@@ -225,7 +225,7 @@ if [ "$PLATFORM" = "macos" ]; then
     fi
 fi
 
-cmake --preset "$PRESET" -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DFINCEPT_EDITION_ID=research $EXTRA_ARGS \
+cmake --preset "$PRESET" -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DFINCEPT_EDITION_ID=research -DDEPLOY_QT=ON $EXTRA_ARGS \
     || fail "CMake configure failed. See error above."
 ok
 
