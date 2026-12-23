@@ -230,6 +230,7 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DFINCEPT_DEV_BUILD=ON \
             -DFINCEPT_BUILD_INSTALLER=OFF \
+            -DFINCEPT_EDITION_ID=research \
             -DDEPLOY_QT=OFF
 
       # moc/uic output must exist before clang-tidy parses anything that
@@ -438,6 +439,7 @@ jobs:
           cmake -S fincept-qt -B build-tests -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DFINCEPT_EDITION_ID=research \
             -DFINCEPT_BUILD_TESTS=ON
 
       - name: Build the test suites only (fincept_unit_tests)
