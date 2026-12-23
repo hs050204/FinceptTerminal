@@ -455,11 +455,6 @@ void AlphaArenaScreen::maybe_offer_crash_recovery() {
     const QStringList ids = eng.pending_crash_recoveries();
     if (ids.isEmpty() || !eng.active_competition_id().isEmpty())
         return;
-    // Resuming restarts real order flow if the recovered competition was in live
-    // mode. The generic "Resume the most recent one?" prompt never said so —
-    // a Yes could put real funds back to work without the word LIVE appearing.
-    // Name the competition and, when it is live, demand an explicit Yes on a
-    // warning-styled prompt that defaults to No.
     const QString resume_id = ids.first();
     QString resume_name = resume_id.left(8);
     bool resume_is_live = false;
@@ -469,32 +464,33 @@ void AlphaArenaScreen::maybe_offer_crash_recovery() {
     }
 
     prompt_open = true;
-    QMessageBox::StandardButton pick;
     if (resume_is_live) {
-        pick = QMessageBox::warning(
-            this, tr("Alpha Arena — Resume LIVE Competition"),
-            tr("\"%1\" was running in LIVE mode on Hyperliquid with real funds.\n\n"
-               "Resuming restarts automated order placement immediately — agents may open, "
-               "close and reverse real positions without further prompts.\n\n"
-               "Resume live trading now?")
+        QMessageBox::warning(
+            this, tr("Alpha Arena — Legacy Live Competition"),
+            tr("\"%1\" was configured for LIVE Hyperliquid execution in an older build.\n\n"
+               "This paper-only fork will not resume it. The local competition will be marked ended. "
+               "Check the Hyperliquid account separately for any real positions left by the older build.")
                 .arg(resume_name),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            QMessageBox::Ok, QMessageBox::Ok);
+        eng.dismiss_crash_recovery(resume_id);
     } else {
-        pick = QMessageBox::question(
+        const auto pick = QMessageBox::question(
             this, tr("Alpha Arena — Crash Recovery"),
-            tr("The previous session left %1 competition(s) running.\nResume \"%2\" (paper mode)?")
+            tr("The previous session left %1 competition(s) running.\nResume \"%2\" (local paper mode)?")
                 .arg(ids.size())
                 .arg(resume_name),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        if (pick == QMessageBox::Yes) {
+            if (auto r = eng.start(resume_id); r.is_ok())
+                show_competition(resume_id);
+            else
+                QMessageBox::warning(this, tr("Alpha Arena"), QString::fromStdString(r.error()));
+        } else {
+            for (const auto& id : ids)
+                eng.dismiss_crash_recovery(id);
+        }
     }
     prompt_open = false;
-    if (pick == QMessageBox::Yes) {
-        if (auto r = eng.start(resume_id); r.is_ok())
-            show_competition(resume_id);
-    } else {
-        for (const auto& id : ids)
-            eng.dismiss_crash_recovery(id);
-    }
     reload_competitions();
 }
 
@@ -527,17 +523,17 @@ void AlphaArenaScreen::show_competition(const QString& id) {
             b->setEnabled(false);
         return;
     }
-    // Cached so header actions (FORCE ROUND) can gate on real-money mode
-    // without a store round-trip on every click.
-    live_mode_ = comp.value().live_mode;
+    // This fork exposes only the local simulator. Old database rows are
+    // sanitized before any competition is started.
+    live_mode_ = false;
     body_->setCurrentIndex(1);
-    grid_->set_competition(id, comp.value().live_mode);
-    disclaimer_->setVisible(comp.value().live_mode);
+    grid_->set_competition(id, false);
+    disclaimer_->hide();
     cadence_spin_->setValue(comp.value().cadence_seconds);
-    last_mids_.clear(); // fresh ticker baseline for the new competition
+    last_mids_.clear();
     ticker_dir_.clear();
-    venue_badge_->setText(comp.value().live_mode ? tr("HYPERLIQUID • LIVE") : tr("PAPER"));
-    aa_set_tone(venue_badge_, comp.value().live_mode ? "live" : "paper");
+    venue_badge_->setText(tr("PAPER"));
+    aa_set_tone(venue_badge_, "paper");
     update_badges(comp.value().status);
     restore_pending_approvals();
     refresh_dashboard();
