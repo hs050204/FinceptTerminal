@@ -132,48 +132,18 @@ void HyperliquidVenue::reconcile_tick() {
 }
 
 void HyperliquidVenue::place_order(const OrderRequest& req, std::function<void(OrderAck)> ack_cb) {
-    if (!HyperliquidSigner::is_wired()) {
-        OrderAck a;
-        a.status = QStringLiteral("rejected");
-        a.error = QStringLiteral("hl_signer_not_wired");
-        if (ack_cb)
-            ack_cb(a);
-        return;
-    }
-
-    // Action body — Hyperliquid `order` action shape.
-    QJsonObject order;
-    order[QStringLiteral("a")] = 0; // asset id; populated from meta cache (TBD)
-    order[QStringLiteral("b")] = (req.side == QLatin1String("buy"));
-    order[QStringLiteral("p")] = QStringLiteral("0"); // 0 means market for IOC
-    order[QStringLiteral("s")] = QString::number(req.qty, 'f', 8);
-    order[QStringLiteral("r")] = req.reduce_only;
-    QJsonObject t;
-    t[QStringLiteral("limit")] = QJsonObject{{"tif", "Ioc"}};
-    order[QStringLiteral("t")] = t;
-
-    QJsonArray orders;
-    orders.append(order);
-
-    QJsonObject action;
-    action[QStringLiteral("type")] = QStringLiteral("order");
-    action[QStringLiteral("orders")] = orders;
-    action[QStringLiteral("grouping")] = QStringLiteral("na");
-
-    // Pull agent priv key from SecureStorage handle. The engine stores it
-    // under `alpha_arena/agent_key/<comp_id>` (written by LiveModeGateDialog).
-    // Until the wallet wiring lands on this codepath we surface a clear error.
     Q_UNUSED(req);
-    OrderAck a;
-    a.status = QStringLiteral("rejected");
-    a.error = QStringLiteral("hl_live_path_not_yet_wired");
+    OrderAck ack;
+    ack.status = QStringLiteral("rejected");
+    ack.error = QStringLiteral("paper_only_policy: Hyperliquid live order placement is disabled");
     if (ack_cb)
-        ack_cb(a);
+        ack_cb(ack);
 }
 
 void HyperliquidVenue::cancel_order(const QString& venue_order_id) {
     Q_UNUSED(venue_order_id);
-    // Cancel path mirrors place_order — gated until the signer is wired.
+    // No venue request is sent. The in-process Alpha Arena uses the local paper
+    // ledger; remote Hyperliquid order cancellation is disabled in this fork.
 }
 
 double HyperliquidVenue::last_mark(const QString& coin) const {
