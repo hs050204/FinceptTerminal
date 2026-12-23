@@ -17,6 +17,7 @@ class QPushButton;
 class QPlainTextEdit;
 class QTableWidget;
 class QTimer;
+class QVBoxLayout;
 
 namespace fincept::screens {
 
@@ -49,8 +50,8 @@ class ResearchWorkspaceScreen : public QWidget {
         QString url;
     };
 
-    void build_dossier_timeline();
-    void build_monitoring_panel();
+    void build_dossier_timeline(QVBoxLayout* page_layout);
+    void build_monitoring_panel(QVBoxLayout* page_layout);
     void refresh_dossier_news(bool force);
     void load_dossier_articles(const QVector<services::NewsArticle>& articles);
     void on_geopolitics_events(const services::geo::EventsPage& page);
