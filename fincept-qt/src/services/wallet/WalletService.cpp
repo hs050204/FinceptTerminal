@@ -5,8 +5,6 @@
 #include "datahub/TopicPolicy.h"
 #include "services/wallet/ConnectWalletDialog.h"
 #include "services/wallet/PumpFunSwapService.h"
-#include "services/wallet/SignTransactionDialog.h"
-#include "services/wallet/SolanaRpcClient.h"
 #include "services/wallet/TokenPriceProducer.h"
 #include "services/wallet/WalletActivityProducer.h"
 #include "services/wallet/WalletBalanceProducer.h"
