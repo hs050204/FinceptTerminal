@@ -1,6 +1,7 @@
 #pragma once
 
 #include "services/geopolitics/GeopoliticsTypes.h"
+#include "services/economics/EconomicsService.h"
 #include "services/news/NewsService.h"
 #include "services/news/NewsMonitorService.h"
 
@@ -59,6 +60,9 @@ class ResearchWorkspaceScreen : public QWidget {
     void fetch_country_hdx();
     void on_hdx_results(const QString& context, const QVector<services::geo::HDXDataset>& datasets);
     void on_hdx_error(const QString& context, const QString& message);
+    void fetch_country_public_data();
+    void on_economics_result(const QString& request_id, const services::EconomicsResult& result);
+    void clear_country_public_data();
     void render_dossier_timeline();
     void open_timeline_link(int row, int column);
     void fetch_country_events();
@@ -94,6 +98,20 @@ class ResearchWorkspaceScreen : public QWidget {
     QPushButton* dossier_geopolitics_button_ = nullptr;
     QPushButton* dossier_maritime_button_ = nullptr;
     QPushButton* dossier_hdx_button_ = nullptr;
+    QPushButton* dossier_public_data_button_ = nullptr;
+    QTabWidget* dossier_sources_tabs_ = nullptr;
+    QLabel* dossier_macro_status_ = nullptr;
+    QTableWidget* dossier_macro_table_ = nullptr;
+    QLabel* dossier_trade_status_ = nullptr;
+    QTableWidget* dossier_trade_table_ = nullptr;
+    QWidget* dossier_hdx_tab_ = nullptr;
+    QWidget* dossier_macro_tab_ = nullptr;
+    QWidget* dossier_trade_tab_ = nullptr;
+    QString active_public_data_context_;
+    QString country_list_request_id_;
+    QString worldbank_macro_request_id_;
+    QString comtrade_exports_request_id_;
+    QString comtrade_imports_request_id_;
     QLabel* dossier_hdx_status_ = nullptr;
     QTableWidget* dossier_hdx_table_ = nullptr;
     QTableWidget* dossier_timeline_ = nullptr;
