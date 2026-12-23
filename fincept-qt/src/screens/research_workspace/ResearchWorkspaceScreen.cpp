@@ -11,6 +11,8 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QPair>
+#include <QVector>
 #include <QScrollArea>
 #include <QSizePolicy>
 #include <QVBoxLayout>
