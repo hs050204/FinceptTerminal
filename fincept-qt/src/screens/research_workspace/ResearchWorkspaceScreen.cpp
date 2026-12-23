@@ -19,6 +19,7 @@
 #include <QDate>
 #include <QDesktopServices>
 #include <QHeaderView>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
@@ -1515,8 +1516,9 @@ void ResearchWorkspaceScreen::on_economics_result(
     }
 
     if (request_id == worldbank_macro_request_id_) {
-        if (!result.success || !result.data.value(QStringLiteral("error")).isNull() &&
-                                   !result.data.value(QStringLiteral("error")).toString().isEmpty()) {
+        const QJsonValue script_error = result.data.value(QStringLiteral("error"));
+        if (!result.success || (!script_error.isNull() && !script_error.isUndefined() &&
+                                !script_error.toString().isEmpty())) {
             dossier_macro_status_->setText(tr("World Bank snapshot unavailable: %1").arg(error_text()));
             return;
         }
