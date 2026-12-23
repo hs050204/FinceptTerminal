@@ -9,6 +9,7 @@
 #include "mcp/McpProvider.h"
 #include "mcp/TerminalMcpBridge.h"
 #include "storage/repositories/SettingsRepository.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -61,9 +62,13 @@ void McpService::initialize() {
     // started at launch. Users can manually enable others from the MCP tab.
     const auto servers = McpManager::instance().get_servers();
     QStringList to_start;
-    for (const auto& srv : servers) {
-        if (srv.enabled && srv.auto_start)
-            to_start.append(srv.id);
+    if constexpr (trading::policy::kExternalMcpExecutionEnabled) {
+        for (const auto& srv : servers) {
+            if (srv.enabled && srv.auto_start)
+                to_start.append(srv.id);
+        }
+    } else if (!servers.isEmpty()) {
+        LOG_INFO(TAG, "External MCP auto-start is disabled by the personal research policy");
     }
 
     if (!to_start.isEmpty()) {
@@ -590,6 +595,9 @@ ToolResult McpService::execute_tool(const QString& server_id, const QString& too
     if (server_id == INTERNAL_SERVER_ID)
         return McpProvider::instance().call_tool(tool_name, args);
 
+    if constexpr (!trading::policy::kExternalMcpExecutionEnabled)
+        return ToolResult::fail(trading::policy::external_mcp_disabled_message());
+
     // Route to external server — through the same Phase 6.3 auth/destructive
     // gate internal tools get inside call_tool_async (previously this path
     // bypassed it entirely). The MCP wire carries no auth/destructiveness
@@ -691,6 +699,9 @@ QFuture<ToolResult> McpService::execute_openai_function_async(const QString& fun
         return McpProvider::instance().call_tool_async(tool_name, args);
     }
 
+    if constexpr (!trading::policy::kExternalMcpExecutionEnabled)
+        return fail_now(trading::policy::external_mcp_disabled_message());
+
     // External tools — McpManager's JSON-RPC client is blocking by design
     // (it sleeps on a QWaitCondition for the response). Wrap in
     // QtConcurrent::run so multiple external calls can fan out concurrently
@@ -737,16 +748,17 @@ void McpService::refresh_cache() {
     auto internal = McpProvider::instance().list_tools();
     cached_tools_.insert(cached_tools_.end(), internal.begin(), internal.end());
 
-    // External tools
-    auto external = McpManager::instance().get_all_external_tools();
-    for (auto& ext : external) {
-        // External tools default category="" (their server doesn't tag) and
-        // is_destructive=true — the MCP spec carries no destructiveness
-        // signal on the wire, so treat external tools as destructive-by-
-        // default. Matches execute_tool(), which gates them like destructive
-        // internal tools.
-        cached_tools_.push_back(
-            {ext.server_id, ext.server_name, ext.name, ext.description, ext.input_schema, false, QString{}, true});
+    // External MCP tools can invoke arbitrary remote capabilities. The personal
+    // profile excludes them from discovery as well as dispatch; hiding them
+    // only in the model catalogue would not stop a guessed tool call.
+    std::size_t external_count = 0;
+    if constexpr (trading::policy::kExternalMcpExecutionEnabled) {
+        auto external = McpManager::instance().get_all_external_tools();
+        external_count = external.size();
+        for (auto& ext : external) {
+            cached_tools_.push_back(
+                {ext.server_id, ext.server_name, ext.name, ext.description, ext.input_schema, false, QString{}, true});
+        }
     }
 
     // Invalidate filter-derived caches — they were computed against the
@@ -764,7 +776,7 @@ void McpService::refresh_cache() {
     LOG_DEBUG(TAG, QString("Refreshed tool cache: %1 total (%2 internal, %3 external)")
                       .arg(cached_tools_.size())
                       .arg(internal.size())
-                      .arg(external.size()));
+                      .arg(external_count));
 }
 
 } // namespace fincept::mcp

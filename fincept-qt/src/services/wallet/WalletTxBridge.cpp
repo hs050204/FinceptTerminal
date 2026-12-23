@@ -4,6 +4,7 @@
 #include "auth/LoopbackGuard.h"
 #include "core/config/AppPaths.h"
 #include "core/logging/Logger.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -78,6 +79,12 @@ WalletTxBridge::~WalletTxBridge() {
 }
 
 Result<QString> WalletTxBridge::request_signature(const QString& tx_base64, SignatureCallback cb, int timeout_seconds) {
+    if constexpr (!::fincept::trading::policy::kWalletSigningEnabled) {
+        Q_UNUSED(tx_base64);
+        Q_UNUSED(cb);
+        Q_UNUSED(timeout_seconds);
+        return Result<QString>::err(::fincept::trading::policy::wallet_signing_disabled_message().toStdString());
+    }
     if (tx_base64.isEmpty()) {
         return Result<QString>::err("empty_tx");
     }

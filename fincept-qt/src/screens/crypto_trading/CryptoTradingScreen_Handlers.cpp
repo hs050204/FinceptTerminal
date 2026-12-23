@@ -5,16 +5,10 @@
 //
 // Part of the partial-class split of CryptoTradingScreen.cpp.
 //
-// LIVE orders (and cancels, closes, leverage / margin changes) never go through
-// ExchangeService's process-wide "current exchange": the exchange, the account
-// (credentials) and the full order are captured when the user acts, and every
-// request names that session. An order is two daemon calls: prepare_order
-// decides everything that would be sent (exact market, size in the exchange's
-// own unit, price, params, client order id) without sending; the user confirms
-// THAT; place_order rebuilds it and refuses if it differs (confirm_hash) or the
-// account changed (account_id). The reply is read and classified accepted /
-// rejected / unknown — an unknown outcome is looked up by its client order id,
-// never re-sent.
+// Personal research profile: this screen always uses the local paper portfolio.
+// Exchange sessions provide market/account reads only. Remote order, cancel,
+// close, leverage and margin-change RPCs are rejected at ExchangeSession before
+// they reach the exchange daemon.
 
 #include "core/logging/Logger.h"
 #include "core/session/ScreenStateManager.h"
@@ -52,6 +46,7 @@
 #include <QSplitter>
 #include <QStringListModel>
 #include <QStyle>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -403,53 +398,30 @@ void CryptoTradingScreen::switch_symbol(const QString& symbol) {
 }
 
 void CryptoTradingScreen::on_mode_toggled() {
-    const bool is_live = mode_btn_->isChecked();
-
-    // Arming LIVE turns every subsequent click on the ticket into real money
-    // on a real exchange. It used to happen silently on one toggle click, with
-    // only a colour change on a 22 px button to signal it. Require an explicit
-    // acknowledgement; on decline, snap the toggle back rather than leaving
-    // the button and the mode out of sync.
-    if (is_live && trading_mode_ != TradingMode::Live) {
-        const QString account = session() ? session()->account_label() : tr("no API key");
-        const auto answer =
-            QMessageBox::warning(this, tr("Switch to LIVE trading"),
-                                 tr("LIVE mode places real orders on %1 with real funds (account: %2).\n\n"
-                                    "Orders are irreversible once filled. Make sure the API key configured "
-                                    "for this exchange is the account you intend to trade.\n\nSwitch to LIVE?")
-                                     .arg(exchange_id_.toUpper(), account),
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (answer != QMessageBox::Yes) {
-            mode_btn_->setChecked(false);
-            return;
-        }
+    if (mode_btn_->isChecked()) {
+        // This profile has no live mode. Reset the control without recursively
+        // triggering its toggled signal.
+        const QSignalBlocker blocker(mode_btn_);
+        mode_btn_->setChecked(false);
+        QMessageBox::information(
+            this, tr("Paper Trading Only"),
+            tr("Live exchange execution is disabled in this personal research build. "
+               "Orders are simulated locally."));
     }
 
-    const bool mode_changed = (trading_mode_ == TradingMode::Live) != is_live;
-    trading_mode_ = is_live ? TradingMode::Live : TradingMode::Paper;
-    mode_btn_->setText(is_live ? tr("LIVE") : tr("PAPER"));
-    mode_btn_->setProperty("mode", is_live ? "live" : "paper");
+    const bool mode_changed = trading_mode_ != TradingMode::Paper;
+    trading_mode_ = TradingMode::Paper;
+    mode_btn_->setText(tr("PAPER ONLY"));
+    mode_btn_->setProperty("mode", "paper");
     mode_btn_->style()->unpolish(mode_btn_);
     mode_btn_->style()->polish(mode_btn_);
-    order_entry_->set_mode(!is_live);
-    bottom_panel_->set_mode(!is_live);
-    // Positions / orders / history / stats on screen belong to the mode just left —
-    // paper rows used to sit next to the LIVE balance until (or, on a failed fetch,
-    // instead of) the first live reply. Blank them; the refresh below refills them.
+    order_entry_->set_mode(true);
+    bottom_panel_->set_mode(true);
     if (mode_changed)
         bottom_panel_->clear_account_views();
-    push_key_state(); // what the LIVE views say about this exchange's keys
-
-    if (is_live) {
-        live_data_timer_->start(5000);
-        warm_live_session(); // authenticated client + market list ready before the first order
-        refresh_live_data();
-        maybe_fetch_fees(true); // the account's own fee tier, once on entering live
-        async_fetch_leverage_info();
-    } else {
-        live_data_timer_->stop();
-        refresh_portfolio();
-    }
+    push_key_state();
+    live_data_timer_->stop();
+    refresh_portfolio();
 }
 
 void CryptoTradingScreen::on_api_clicked() {

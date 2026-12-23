@@ -291,12 +291,15 @@ void CryptoTradingScreen::setup_ui() {
     api_btn_->setCursor(Qt::PointingHandCursor);
     cmd_layout->addWidget(api_btn_);
 
-    // Mode button
-    mode_btn_ = new QPushButton(tr("PAPER"));
+    // Personal research profile: only the local paper simulator is available.
+    // A disabled, non-checkable status label prevents the UI from implying that
+    // an exchange live mode can be armed.
+    mode_btn_ = new QPushButton(tr("PAPER ONLY"));
     mode_btn_->setObjectName("cryptoModeBtn");
     mode_btn_->setProperty("mode", "paper");
-    mode_btn_->setProperty("fincept_agent_risk", "account"); // paper <-> live switch
-    mode_btn_->setCheckable(true);
+    mode_btn_->setCheckable(false);
+    mode_btn_->setEnabled(false);
+    mode_btn_->setToolTip(tr("Orders are simulated locally. Live exchange execution is disabled."));
     mode_btn_->setMinimumHeight(22);
     mode_btn_->setCursor(Qt::PointingHandCursor);
     cmd_layout->addWidget(mode_btn_);
@@ -370,7 +373,6 @@ void CryptoTradingScreen::setup_ui() {
     main_splitter->setStretchFactor(2, 0);
 
     // ── Signal Connections ────────────────────────────────────────────────────
-    connect(mode_btn_, &QPushButton::clicked, this, &CryptoTradingScreen::on_mode_toggled);
     connect(api_btn_, &QPushButton::clicked, this, &CryptoTradingScreen::on_api_clicked);
     connect(watchlist_, &CryptoWatchlist::symbol_selected, this, &CryptoTradingScreen::on_symbol_selected);
     connect(watchlist_, &CryptoWatchlist::search_requested, this, &CryptoTradingScreen::on_search_requested);
@@ -554,9 +556,9 @@ void CryptoTradingScreen::retranslateUi() {
     if (api_btn_)
         api_btn_->setText(tr("API"));
 
-    // Mode button reflects the live trading mode.
+    // This personal build exposes local paper simulation only.
     if (mode_btn_)
-        mode_btn_->setText(trading_mode_ == crypto::TradingMode::Live ? tr("LIVE") : tr("PAPER"));
+        mode_btn_->setText(tr("PAPER ONLY"));
 
     // WS status pill — re-apply the word matching the current state. -1 (unknown)
     // maps to the connecting placeholder.

@@ -1,4 +1,5 @@
 #include "trading/ExchangeDaemonPool.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include "core/logging/Logger.h"
 #include "core/process/ProcessTree.h"
@@ -432,6 +433,15 @@ void ExchangeDaemonPool::drain_buffer() {
 
 QJsonObject ExchangeDaemonPool::call(const QString& exchange, const QString& method, const QJsonObject& args,
                                      const ExchangeCredentials& credentials, int timeout_ms) {
+    // Enforce the personal build's read-only exchange policy at the daemon
+    // boundary. This remains effective even if a future caller bypasses
+    // ExchangeSession::request_as() or daemon_call().
+    if (!::fincept::trading::policy::exchange_rpc_is_read_only(method)) {
+        LOG_AUDIT("Orders", "Crypto exchange RPC blocked",
+                  {{"venue", exchange}, {"mode", "blocked"}, {"method", method}});
+        return {{"error", ::fincept::trading::policy::live_execution_disabled_message()},
+                {"code", "PAPER_ONLY"}};
+    }
     if (!ready_.load()) {
         // Given up after repeated failed starts: answer at once with the reason (the
         // give-up was logged once) instead of every caller waiting out 8 s.

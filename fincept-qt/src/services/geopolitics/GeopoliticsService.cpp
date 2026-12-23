@@ -10,6 +10,7 @@
 #include "network/http/HttpClient.h"
 #include "python/PythonRunner.h"
 #include "storage/cache/CacheManager.h"
+#include "services/PersonalResearchDataPolicy.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -136,6 +137,13 @@ void GeopoliticsService::fetch_events(const QString& country, const QString& cit
     const bool hub_eligible = country.trimmed().isEmpty() && city.trimmed().isEmpty() && category.trimmed().isEmpty() &&
                               source.trimmed().isEmpty() && date_from.trimmed().isEmpty() &&
                               date_to.trimmed().isEmpty() && page <= 1;
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("events"), message);
+        if (hub_registered_ && hub_eligible)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("geopolitics:events"), message);
+        return;
+    }
     const QString request_key = events_request_key(country, city, category, limit, page, source, date_from, date_to);
 
     QPointer<GeopoliticsService> self = this;
@@ -249,6 +257,13 @@ bool GeopoliticsService::fetch_unique_countries(bool cache_only) {
     }
     if (cache_only)
         return false;
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("countries"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("geopolitics:countries"), message);
+        return false;
+    }
 
     QPointer<GeopoliticsService> self = this;
     HttpClient::instance().get(
@@ -306,6 +321,13 @@ bool GeopoliticsService::fetch_unique_categories(bool cache_only) {
     }
     if (cache_only)
         return false;
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("categories"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("geopolitics:categories"), message);
+        return false;
+    }
 
     QPointer<GeopoliticsService> self = this;
     HttpClient::instance().get(geo_api_base() + "?get_unique_categories=true", [self](Result<QJsonDocument> result) {
@@ -380,6 +402,13 @@ bool GeopoliticsService::fetch_unique_cities(bool cache_only) {
     }
     if (cache_only)
         return false;
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("cities"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("geopolitics:cities"), message);
+        return false;
+    }
 
     // Every city the events database knows (no limit): its size grows with the
     // data, so the body is parsed on HttpClient's worker, not the GUI thread.

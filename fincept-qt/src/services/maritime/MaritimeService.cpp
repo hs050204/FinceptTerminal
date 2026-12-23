@@ -8,6 +8,7 @@
 #include "datahub/DataHubMetaTypes.h"
 #include "network/http/HttpClient.h"
 #include "storage/cache/CacheManager.h"
+#include "services/PersonalResearchDataPolicy.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -292,6 +293,16 @@ void MaritimeService::search_vessels_by_area(const AreaSearchParams& params, boo
     // open); a search answers from it only while it is younger than kAreaTtlSec.
     if (!force && emit_cached_area(cache_key, kAreaTtlSec))
         return;
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        // Manual refreshes may show an older kept result, but cannot spend credits.
+        if (!emit_cached_area(cache_key, /*max_age_sec=*/0)) {
+            const QString message = research_policy::metered_data_disabled_message();
+            emit error_occurred(QStringLiteral("area_search"), message);
+            if (hub_registered_)
+                fincept::datahub::DataHub::instance().publish_error(QStringLiteral("maritime:vessels:area"), message);
+        }
+        return;
+    }
 
     // The deployed API (api.fincept.in, 2026-11) does not know `limit` yet: a
     // world-wide box answers with every vessel (~45k rows, tens of MB) after a
@@ -398,7 +409,9 @@ void MaritimeService::get_vessel_position(const QString& imo, bool force) {
         return;
 
     const QString cache_key = "maritime:vessel:" + imo.trimmed();
-    const QVariant cached = force ? QVariant() : fincept::CacheManager::instance().get(cache_key);
+    const QVariant cached = (force && research_policy::kFinceptCreditBilledDataEnabled)
+                                 ? QVariant()
+                                 : fincept::CacheManager::instance().get(cache_key);
     if (!cached.isNull()) {
         auto vessel = parse_vessel(QJsonDocument::fromJson(cached.toString().toUtf8()).object());
         emit vessel_found(vessel);
@@ -406,6 +419,15 @@ void MaritimeService::get_vessel_position(const QString& imo, bool force) {
         // the topic stayed empty until the cache entry expired.
         if (hub_registered_)
             publish_to_hub(QStringLiteral("maritime:vessel:") + imo.trimmed(), QVariant::fromValue(vessel));
+        return;
+    }
+
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("vessel_position"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("maritime:vessel:") + imo.trimmed(),
+                                                                message);
         return;
     }
 
@@ -477,6 +499,14 @@ void MaritimeService::get_multi_vessel_positions(const QStringList& imos) {
         return;
     }
 
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("multi_vessel"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("maritime:vessels:multi"), message);
+        return;
+    }
+
     QJsonObject body;
     QJsonArray arr;
     for (const auto& imo : imos)
@@ -540,7 +570,9 @@ void MaritimeService::get_multi_vessel_positions(const QStringList& imos) {
 void MaritimeService::get_vessel_history(const QString& imo, bool force) {
     const QString imo_trimmed = imo.trimmed();
     const QString cache_key = "maritime:history:" + imo_trimmed;
-    const QVariant cached = force ? QVariant() : fincept::CacheManager::instance().get(cache_key);
+    const QVariant cached = (force && research_policy::kFinceptCreditBilledDataEnabled)
+                                 ? QVariant()
+                                 : fincept::CacheManager::instance().get(cache_key);
     if (!cached.isNull()) {
         // The kept copy holds every fix of the voyage (no row limit): the GUI thread
         // only reads the cache row; the JSON and the vessels are parsed on a worker,
@@ -576,6 +608,15 @@ void MaritimeService::get_vessel_history(const QString& imo, bool force) {
                 },
                 Qt::QueuedConnection);
         });
+        return;
+    }
+
+    if constexpr (!research_policy::kFinceptCreditBilledDataEnabled) {
+        const QString message = research_policy::metered_data_disabled_message();
+        emit error_occurred(QStringLiteral("vessel_history"), message);
+        if (hub_registered_)
+            fincept::datahub::DataHub::instance().publish_error(QStringLiteral("maritime:history:") + imo_trimmed,
+                                                                message);
         return;
     }
 

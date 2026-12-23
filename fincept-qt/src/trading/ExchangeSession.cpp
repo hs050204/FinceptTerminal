@@ -6,6 +6,7 @@
 #include "storage/secure/SecureStorage.h"
 #include "trading/BrokerRegistry.h"
 #include "trading/ExchangeDaemonPool.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -32,6 +33,15 @@ constexpr qint64 kWsHealthyRunMs = 60000; // uptime past which a drop earns a fr
 // Stored credentials that could not be read for a temporary reason (busy / closed
 // store) are read again after 2, 4, 8, 16 and 32 s; a permanent one waits for the user.
 constexpr int kCredReadRetryBaseMs = 2000;
+
+QJsonObject session_execution_refusal(const QString& method) {
+    return QJsonObject{
+        {QStringLiteral("success"), false},
+        {QStringLiteral("blocked"), true},
+        {QStringLiteral("method"), method},
+        {QStringLiteral("error"), policy::live_execution_disabled_message()}
+    };
+}
 constexpr int kMaxCredReadRetries = 5;
 
 // SecureStorage keys for per-exchange crypto credentials. Keeping three
@@ -217,6 +227,12 @@ QString ExchangeSession::credentials_read_error() const {
 // ── Daemon RPC helper ──────────────────────────────────────────────────────
 
 QJsonObject ExchangeSession::daemon_call(const QString& method, const QJsonObject& args, int timeout_ms) {
+    if (!policy::exchange_rpc_is_read_only(method)) {
+        LOG_AUDIT("Orders", "Crypto exchange RPC blocked",
+                  {{"venue", exchange_id_}, {"mode", "blocked"}, {"method", method}});
+        return session_execution_refusal(method);
+    }
+
     ExchangeCredentials creds;
     {
         QMutexLocker lock(&mutex_);
@@ -231,6 +247,11 @@ QJsonObject ExchangeSession::request(const QString& method, const QJsonObject& a
 
 QJsonObject ExchangeSession::request_as(const QString& method, const QJsonObject& args,
                                         const ExchangeCredentials& creds, int timeout_ms) {
+    if (!policy::exchange_rpc_is_read_only(method)) {
+        LOG_AUDIT("Orders", "Crypto exchange RPC blocked",
+                  {{"venue", exchange_id_}, {"mode", "blocked"}, {"method", method}});
+        return session_execution_refusal(method);
+    }
     return ExchangeDaemonPool::instance().call(exchange_id_, method, args, creds, timeout_ms);
 }
 

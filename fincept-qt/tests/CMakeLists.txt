@@ -130,6 +130,12 @@ fincept_add_test(tst_order_validator
 fincept_add_test(tst_order_approval_rule
     tst_order_approval_rule.cpp)
 
+# Personal fork's compile-time execution / data-access policy (header-only, Qt Core).
+# Live orders, broker-native paper, external MCP, wallet signing and credit-billed
+# Fincept data remain disabled; the crypto daemon is read-only.
+fincept_add_test(tst_personal_research_policy
+    tst_personal_research_policy.cpp)
+
 # src/algo_engine/IndicatorEngine.{h,cpp}: the .cpp includes only its own
 # header, which includes only algo_engine/AlgoEngineTypes.h (Qt Core types +
 # plain structs, no .cpp of its own). One extra TU, same shape as the validator
@@ -923,9 +929,9 @@ fincept_add_test(tst_report_tool
     "${PROJECT_SOURCE_DIR}/src/mcp/core/ReportTool.cpp")
 target_link_libraries(tst_report_tool PRIVATE Qt6::Widgets)
 
-# The `python` MCP tool's run policy (src/mcp/core/PythonScriptPolicy.cpp): orders ask as kind order,
-# LIVE, naming the venue the script sends them straight to; other asking scripts are kind code; a
-# PAPER run refuses both; credentials never reach the approval dialog. QtCore only.
+# The `python` MCP tool's run policy (src/mcp/core/PythonScriptPolicy.cpp): live orders,
+# arbitrary code, and wallet/broker/prediction execution families are refused before running.
+# Bundled read-only data scripts remain allowed. QtCore only.
 fincept_add_test(tst_python_script_policy
     tst_python_script_policy.cpp
     "${PROJECT_SOURCE_DIR}/src/mcp/core/PythonScriptPolicy.cpp"

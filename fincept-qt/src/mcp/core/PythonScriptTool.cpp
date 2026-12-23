@@ -762,10 +762,14 @@ ToolResult do_info(const QJsonObject& args) {
                                     .arg(key));
     const ScriptRisk risk = classify(s->key, {}, s->runs_code);
     QStringList asks;
+    QStringList refused;
     for (const QString& c : s->commands) {
         bool money = false;
-        if (classify(s->key, {c}, s->runs_code, &money) == ScriptRisk::Sensitive)
-            asks << (money ? c + QStringLiteral(" (live order)") : c);
+        const ScriptRisk command_risk = classify(s->key, {c}, s->runs_code, &money);
+        if (command_risk == ScriptRisk::Blocked)
+            refused << (money ? c + QStringLiteral(" (blocked live order)") : c + QStringLiteral(" (blocked)"));
+        else if (command_risk == ScriptRisk::Sensitive)
+            asks << c;
     }
     QStringList lines;
     lines << QStringLiteral("script: %1   (scripts/%2, %3 KB)")
@@ -781,15 +785,17 @@ ToolResult do_info(const QJsonObject& args) {
         lines << QStringLiteral("reads environment: %1 (API keys come from Settings › Credentials)")
                      .arg(s->env_keys.join(QStringLiteral(", ")));
     lines << QStringLiteral("risk: %1")
-                 .arg(risk == ScriptRisk::Blocked ? QStringLiteral("blocked — cannot be run from here")
+                 .arg(risk == ScriptRisk::Blocked ? QStringLiteral("blocked — personal research build policy")
                       : risk == ScriptRisk::Sensitive
                           ? QStringLiteral("sensitive — the user is asked to approve each run")
                           : QStringLiteral("normal"));
-    if (risk == ScriptRisk::Normal && !asks.isEmpty())
+    if (!refused.isEmpty())
+        lines << QStringLiteral("refused commands: %1").arg(refused.join(QStringLiteral(", ")));
+    if (risk != ScriptRisk::Blocked && !asks.isEmpty())
         lines << QStringLiteral("asks the user first, run by run, for: %1")
                      .arg(asks.join(QStringLiteral(", ")));
     if (s->runs_code)
-        lines << QStringLiteral("runs code it is given (exec/eval) — every run asks the user first");
+        lines << QStringLiteral("runs arbitrary code with local credentials — blocked in this personal build");
     if (!s->doc.isEmpty())
         lines << QStringLiteral("--- docstring ---\n") + s->doc;
     if (!s->main_excerpt.isEmpty())
@@ -943,8 +949,10 @@ ToolDef make_python_tool() {
         "The terminal's bundled Python analytics scripts (~490: market, macro and alternative data connectors, "
         "valuation, portfolio, derivatives, risk, backtesting, ML). action=search finds scripts by words; "
         "info shows one script's commands, options and docs; run starts it (returns the result, or a job_id when it "
-        "runs longer than wait_s); status waits for a job and returns its result; cancel stops it. Sensitive scripts "
-        "(exchange orders, agents) ask the user first. `args` is a list of strings, e.g. script=\"yfinance_data\", "
+        "runs longer than wait_s); status waits for a job and returns its result; cancel stops it. Live orders, "
+        "wallet/broker/prediction-market execution, wallet signing and arbitrary code are refused by the personal "
+        "research policy. Other sensitive actions, such as agent runs and read-only exchange account reads, ask the "
+        "user first. `args` is a list of strings, e.g. script=\"yfinance_data\", "
         "args=[\"batch_quotes\",\"^GSPC\",\"AAPL\"] (also [quote SYM], [news SYM 10]); screener_data "
         "[predefined day_gainers 15].");
     t.input_schema = ToolSchemaBuilder()

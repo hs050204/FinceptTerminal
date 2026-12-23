@@ -7,6 +7,7 @@
 #include "services/wallet/PumpFunSwapService.h"
 #include "services/wallet/SignTransactionDialog.h"
 #include "services/wallet/SolanaRpcClient.h"
+#include "trading/PersonalTradingPolicy.h"
 #include "services/wallet/TokenPriceProducer.h"
 #include "services/wallet/WalletActivityProducer.h"
 #include "services/wallet/WalletBalanceProducer.h"
@@ -217,6 +218,15 @@ void WalletService::force_balance_refresh() {
 
 void WalletService::sign_and_send(const QString& tx_base64, const QString& dialog_title, const QString& dialog_lede,
                                   QWidget* parent, std::function<void(Result<QString>)> cb) {
+    if constexpr (!fincept::trading::policy::kWalletSigningEnabled) {
+        Q_UNUSED(tx_base64);
+        Q_UNUSED(dialog_title);
+        Q_UNUSED(dialog_lede);
+        Q_UNUSED(parent);
+        if (cb)
+            cb(Result<QString>::err(fincept::trading::policy::wallet_signing_disabled_message().toStdString()));
+        return;
+    }
     if (tx_base64.isEmpty()) {
         if (cb)
             cb(Result<QString>::err("empty_tx"));

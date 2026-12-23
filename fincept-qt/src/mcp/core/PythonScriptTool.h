@@ -11,15 +11,12 @@
 //   python(action="cancel", job_id="job_000012")       → kills the process
 //
 // Policy (per script, never per tool):
-//   blocked    — never runnable here: arbitrary-code runners, maintenance tools,
-//                tests, packaging helpers
-//   sensitive  — asks the user first (ToolApprovalDialog): anything under
-//                exchange/ (exchange credentials, orders), LLM agent runners,
-//                live strategy runners, voice I/O, and any script called with an
-//                order / transfer / delete style command. Each run is approved
-//                on its own (kind order — LIVE, straight to the venue — or code);
-//                a PAPER run is refused outright
-//   normal     — runs straight away
+//   blocked    — never runnable here: live order/money commands, wallet/broker/
+//                prediction-market adapters, wallet signing, live strategies,
+//                arbitrary-code runners, maintenance tools, tests and packaging
+//   sensitive  — asks the user first (ToolApprovalDialog): non-execution work such
+//                as read-only exchange account reads, LLM agent runners and voice I/O
+//   normal     — bundled read-only research and analytics scripts run directly
 // Scripts run through PythonRunner (P4: concurrency cap, venv routing, per-tree
 // watchdog), never a raw QProcess.
 

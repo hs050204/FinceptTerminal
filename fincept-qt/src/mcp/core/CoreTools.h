@@ -30,10 +30,11 @@
 // needed. Schemas and descriptions of the ui_* tools: CoreToolCatalog.cpp.
 // Every failure answer starts with an error code (UiErrors.h).
 //
-// Safety is per action, not per tool: ui_act / ui_invoke / python classify
-// each step at run time and ask the user (ToolApprovalDialog) before anything
-// that places or cancels orders, moves money, spends credits, deletes data or
-// runs a sensitive script. Secret fields (password-echo inputs and widgets
+// Safety is enforced at the operation boundary, not just by the model prompt.
+// The personal build blocks live orders, remote prediction-market writes,
+// wallet transaction signing, external MCP tools and arbitrary Python execution.
+// Other sensitive work (for example, agent runs or read-only account reads) may
+// still require user approval. Secret fields (password-echo inputs and widgets
 // tagged `fincept_secret`) are never read or typed.
 //
 // Threading: every ui_* tool does its widget work on the GUI thread (posted

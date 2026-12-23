@@ -1387,6 +1387,26 @@ QVector<PromptTemplate> builtin_templates() {
         QT_TRANSLATE_NOOP("AiChat",
                           "Draft a one-page research note on {SYMBOL}: the thesis in three bullets, a key-figures "
                           "table, catalysts, risks and a conclusion. Keep it factual and cite sources."));
+    add("tpl.global_search", QT_TRANSLATE_NOOP("AiChat", "Research"),
+        QT_TRANSLATE_NOOP("AiChat", "Cross-domain research search"),
+        QT_TRANSLATE_NOOP("AiChat",
+                          "Investigate the research question below across every relevant connected source and "
+                          "dataset. Interpret the request in natural language; identify the entities, instruments, "
+                          "countries, events and time period, then use the appropriate research tools to retrieve "
+                          "evidence. Start with the Python tool's search action using the market, company, macro, "
+                          "geography or event terms; inspect likely matches with its info action; then run only "
+                          "a relevant read-only data command. "
+                          "Never guess script names or command arguments. If no suitable script exists, say so and "
+                          "use another connected read-only source. Do not execute wallet, broker, exchange, "
+                          "prediction-market, arbitrary-code, staking, swap or bridge scripts. Metered and paid "
+                          "Fincept endpoints are disabled in this personal build; do not call them. Prefer primary "
+                          "sources such as company filings, exchange data, central banks, government agencies and "
+                          "official datasets. Cite each important claim with its source. For every number, state "
+                          "its unit, currency, period and retrieval date when available. Separate observed facts "
+                          "from analysis. Flag delayed, estimated, incomplete or unavailable data, and never invent "
+                          "missing values. Use read-only research operations only; do not place, amend or cancel "
+                          "orders, sign wallet transactions or move funds.\\n\\n"
+                          "Research question: [replace this line with your question]"));
     return t;
 }
 
@@ -1433,6 +1453,11 @@ QVector<ExampleCard> example_cards() {
                                     "SPY with pandas, and explain what it prints."));
     add(QT_TRANSLATE_NOOP("AiChat", "Code / data"), QT_TRANSLATE_NOOP("AiChat", "Yield history"),
         QT_TRANSLATE_NOOP("AiChat", "Show the 10-year Treasury yield for the last five years as a table by quarter."));
+    add(QT_TRANSLATE_NOOP("AiChat", "Research"), QT_TRANSLATE_NOOP("AiChat", "Cross-domain research"),
+        QT_TRANSLATE_NOOP("AiChat",
+                          "Trace how a geopolitical or policy event could affect a company, commodity, shipping route "
+                          "and equity market. Use connected primary sources, show the event timeline and distinguish "
+                          "confirmed facts from possible transmission channels."));
     add(QT_TRANSLATE_NOOP("AiChat", "Code / data"), QT_TRANSLATE_NOOP("AiChat", "Excel formula"),
         QT_TRANSLATE_NOOP("AiChat", "Write an Excel formula that computes the CAGR between two cells and explain it."));
     return c;

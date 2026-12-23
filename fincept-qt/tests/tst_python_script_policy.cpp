@@ -1,11 +1,10 @@
-// tst_python_script_policy.cpp — what the `python` MCP tool may do with one script call
-// (src/mcp/core/PythonScriptPolicy.cpp): scripts that move money ask with kind order, LIVE,
-// naming the venue the script sends the order straight to; every other script that asks is
-// kind code; neither is grantable; a PAPER run refuses both outright; the dialog shows the
-// arguments and input with credentials removed.
+// tst_python_script_policy.cpp — personal research build: the Python MCP tool must
+// refuse live orders, arbitrary code and wallet / broker / prediction execution paths
+// before starting a process. Bundled read-only research scripts remain available.
 
 #include "mcp/core/PythonScriptPolicy.h"
 #include "mcp/server/ApprovalPolicy.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -42,72 +41,82 @@ class TestPythonScriptPolicy : public QObject {
     Q_OBJECT
 
   private slots:
-    void exchange_order_is_a_live_order_straight_to_the_exchange() {
+    void exchange_orders_are_refused_before_execution() {
         const RunGate g = gate_run(order_call());
-        QCOMPARE(g.risk, ScriptRisk::Sensitive);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
         QVERIFY(g.moves_money);
-        QVERIFY(g.refusal.isEmpty());
-        const ToolApprovalRequest& r = g.request;
-        QCOMPARE(r.kind, QStringLiteral("order"));
-        QCOMPARE(r.trading_mode, ApprovalTradingMode::Live);
-        QVERIFY(r.live_trading);
-        QVERIFY(r.destructive);
-        QCOMPARE(r.tool, QStringLiteral("python: exchange/place_order"));
-        QCOMPARE(r.client, QStringLiteral("Codex"));
-        QCOMPARE(r.client_id, QStringLiteral("codex"));
-        QCOMPARE(r.run_id, QStringLiteral("run-00aa11bb22cc33dd"));
-        QVERIFY2(r.description.contains(QStringLiteral("sends the order straight to binance")), qPrintable(r.description));
-        QVERIFY(r.description.contains(QStringLiteral("not through the terminal's trading engine")));
-        QVERIFY(r.description.contains(QStringLiteral("binance BTC/USDT buy limit 0.01 50000")));
-        QCOMPARE(r.args.value(QStringLiteral("sent_to")).toString(), QStringLiteral("binance"));
-        // Credentials on stdin never reach the dialog.
-        const QString shown = everything_shown(r);
-        QVERIFY2(!shown.contains(QLatin1String(kSecret)), qPrintable(shown));
-        QVERIFY(!shown.contains(QStringLiteral("AK1234")));
+        QCOMPARE(g.refusal, fincept::trading::policy::live_execution_disabled_message());
+        QVERIFY(g.request.kind.isEmpty());
+        QVERIFY(g.request.args.isEmpty());
     }
 
-    void prediction_market_orders_name_the_market() {
+    void prediction_market_scripts_are_refused_even_for_read_commands() {
         RunCall c;
         c.key = QStringLiteral("prediction_polymarket");
         c.argv = {QStringLiteral("place_order"), QStringLiteral("--stdin")};
         c.stdin_data = QByteArrayLiteral("{\"private_key\":\"0xdeadbeefcafe\",\"api_passphrase\":\"pp-77\","
                                          "\"token_id\":\"7123\",\"price\":0.65,\"size\":100,\"side\":\"BUY\"}");
         RunGate g = gate_run(c);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("straight to Polymarket")));
-        // The order itself is shown (price, size, side); the keys are not.
-        const QString shown = everything_shown(g.request);
-        QVERIFY2(shown.contains(QStringLiteral("0.65")) && shown.contains(QStringLiteral("BUY")), qPrintable(shown));
-        QVERIFY(!shown.contains(QStringLiteral("deadbeefcafe")));
-        QVERIFY(!shown.contains(QStringLiteral("pp-77")));
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(!g.refusal.isEmpty());
+        QVERIFY(g.request.kind.isEmpty());
 
         // A command passed only on stdin counts too.
         c.key = QStringLiteral("prediction_kalshi");
         c.argv = {QStringLiteral("--stdin")};
         c.stdin_data = QByteArrayLiteral("{\"action\":\"place_orders_batch\",\"orders\":[]}");
         g = gate_run(c);
-        QVERIFY(g.moves_money);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("straight to Kalshi")));
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(!g.refusal.isEmpty());
+        QVERIFY(g.request.kind.isEmpty());
 
-        // A read command of the same script runs straight away.
+        // The whole adapter script is denied, including reads. Native C++
+        // read-only public-market endpoints remain available outside this path.
         c.argv = {QStringLiteral("get_orders")};
         c.stdin_data.clear();
         g = gate_run(c);
-        QCOMPARE(g.risk, ScriptRisk::Normal);
-        QVERIFY(!g.moves_money);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(!g.refusal.isEmpty());
     }
 
-    // A paper-only run token: every script that would ask is refused outright —
-    // nothing is offered for approval, nothing starts.
+    void restricted_script_families_and_arbitrary_code_are_refused() {
+        for (const QString& key : {
+                 QStringLiteral("wallet/sign_transaction"),
+                 QStringLiteral("wallet_sign_transaction"),
+                 QStringLiteral("broker/place_order"),
+                 QStringLiteral("broker_place_order"),
+                 QStringLiteral("prediction_polymarket"),
+                 QStringLiteral("polymarket/place_order"),
+                 QStringLiteral("kalshi/cancel_order"),
+                 QStringLiteral("staking/claim"),
+                 QStringLiteral("swap/execute"),
+                 QStringLiteral("bridge/transfer")}) {
+            RunCall c;
+            c.key = key;
+            c.argv = {QStringLiteral("status")};
+            const RunGate g = gate_run(c);
+            QCOMPARE(g.risk, ScriptRisk::Blocked);
+            QVERIFY2(!g.refusal.isEmpty(), qPrintable(key));
+            QVERIFY2(g.request.kind.isEmpty(), qPrintable(key));
+        }
+
+        RunCall arbitrary;
+        arbitrary.key = QStringLiteral("local_expression");
+        arbitrary.runs_code = true;
+        const RunGate g = gate_run(arbitrary);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(!g.refusal.isEmpty());
+        QVERIFY(g.request.kind.isEmpty());
+    }
+
     void paper_runs_refuse_orders_and_code() {
         RunCall c = order_call();
         c.paper_run = true;
         RunGate g = gate_run(c);
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
         QVERIFY(g.moves_money);
-        QVERIFY2(g.refusal.contains(QStringLiteral("PAPER")), qPrintable(g.refusal));
-        QVERIFY(g.refusal.contains(QStringLiteral("binance")));
-        QVERIFY(g.request.kind.isEmpty()); // nothing to ask
+        QCOMPARE(g.refusal, fincept::trading::policy::live_execution_disabled_message());
+        QVERIFY(g.request.kind.isEmpty());
 
         // The caller label of a paper run counts even without the flag.
         c = order_call();
@@ -132,7 +141,7 @@ class TestPythonScriptPolicy : public QObject {
         QVERIFY(g.refusal.isEmpty());
     }
 
-    void other_sensitive_scripts_are_code_one_run_at_a_time() {
+    void non_execution_sensitive_scripts_require_approval() {
         RunCall c;
         c.key = QStringLiteral("agents/deepagents/cli");
         c.argv = {QStringLiteral("--model"), QStringLiteral("x"), QStringLiteral("--api-key"), QLatin1String(kSecret),
@@ -162,8 +171,9 @@ class TestPythonScriptPolicy : public QObject {
         QCOMPARE(g.request.kind, QStringLiteral("code"));
         c.argv = {QStringLiteral("delete_order"), QStringLiteral("42")};
         g = gate_run(c);
-        QCOMPARE(g.request.kind, QStringLiteral("order"));
-        QVERIFY(g.request.description.contains(QStringLiteral("the exchange or broker it connects to")));
+        QCOMPARE(g.risk, ScriptRisk::Blocked);
+        QVERIFY(!g.refusal.isEmpty());
+        QVERIFY(g.request.kind.isEmpty());
 
         // Neither kind is ever covered by a timed grant.
         QVERIFY(!approval::timed_grant_allowed(QStringLiteral("order")));

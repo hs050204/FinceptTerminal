@@ -3,19 +3,12 @@
 // do with one script call, decided before anything starts. Pure (Qt Core, no
 // I/O): unit-tested by tests/tst_python_script_policy.cpp.
 //
-//   blocked    — never runnable here (arbitrary-code runners, maintenance, tests)
-//   sensitive  — the user approves each run (no timed grant), and a PAPER run
-//                is refused outright:
-//                  kind order — the call places / changes / cancels an order or
-//                    moves money (exchange/ order scripts, prediction-market
-//                    order commands, order words on argv or in JSON on stdin).
-//                    These scripts talk to the exchange directly: the approval
-//                    says LIVE and that the order goes straight to the venue,
-//                    not through the terminal's trading engine or its approvals.
-//                  kind code — everything else that asks (agents, voice, live
-//                    strategy runners, exchange reads with stored keys, scripts
-//                    that exec() their input, delete / upload style commands).
-//   normal     — runs straight away
+//   blocked    — never runnable here: live order/money commands, wallet/broker/
+//                prediction-market adapters, wallet signing, live strategies,
+//                arbitrary-code runners, maintenance tools and tests
+//   sensitive  — user approval is required for non-execution work such as
+//                exchange account reads, LLM agent runners and voice I/O
+//   normal     — bundled read-only research and analytics scripts run directly
 
 #include "mcp/server/ApprovalPolicy.h"
 

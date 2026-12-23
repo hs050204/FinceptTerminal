@@ -4,6 +4,7 @@
 
 #include "core/logging/LogRedact.h"
 #include "mcp/server/CallApproval.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -239,8 +240,7 @@ ScriptRisk classify(const QString& key, const QStringList& args, bool runs_code,
         base.endsWith(QLatin1String("_test")) || base.startsWith(QLatin1Char('_')))
         return ScriptRisk::Blocked;
 
-    // Ask first for order / money-moving / destructive commands on any script.
-    // (Checked before the folder rules so `moves_money` is set for exchange/ too.)
+    // Detect order/money-moving commands before classifying script families.
     bool money = false;
     bool data = false;
     for (const QString& cmd : command_words(args)) {
@@ -253,21 +253,41 @@ ScriptRisk classify(const QString& key, const QStringList& args, bool runs_code,
             data = true;
     }
     const bool exchange = lower.startsWith(QLatin1String("exchange/"));
+    const bool restricted_execution_domain =
+        lower.startsWith(QLatin1String("wallet/")) ||
+        lower.startsWith(QLatin1String("wallet_")) ||
+        lower.startsWith(QLatin1String("broker/")) ||
+        lower.startsWith(QLatin1String("broker_")) ||
+        lower.startsWith(QLatin1String("prediction/")) ||
+        lower.startsWith(QLatin1String("prediction_")) ||
+        lower.startsWith(QLatin1String("polymarket/")) ||
+        lower.startsWith(QLatin1String("polymarket_")) ||
+        lower.startsWith(QLatin1String("kalshi/")) ||
+        lower.startsWith(QLatin1String("kalshi_")) ||
+        lower.startsWith(QLatin1String("staking/")) ||
+        lower.startsWith(QLatin1String("staking_")) ||
+        lower.startsWith(QLatin1String("swap/")) ||
+        lower.startsWith(QLatin1String("swap_")) ||
+        lower.startsWith(QLatin1String("bridge/")) ||
+        lower.startsWith(QLatin1String("bridge_"));
     if (moves_money)
         *moves_money = money || (exchange && !exchange_read(base));
-    if (money || data)
-        return ScriptRisk::Sensitive;
 
-    // Ask first: exchange credentials and orders, LLM agent runners (spend the
-    // user's model credits), live strategy runners, microphone / speaker.
-    if (exchange || lower.startsWith(QLatin1String("agents/")) || lower.startsWith(QLatin1String("voice/")) ||
+    // The personal profile fails closed for paths that can submit orders or move
+    // assets. It also excludes wallet/broker/prediction adapters, live strategies
+    // and arbitrary code because they could bypass UnifiedTrading.
+    if (money || (exchange && !exchange_read(base)) || restricted_execution_domain ||
         (lower.startsWith(QLatin1String("strategies/")) && lower.contains(QLatin1String("live"))) ||
-        lower.contains(QLatin1String("wallet")) || lower.contains(QLatin1String("broker")))
+        runs_code || base == QLatin1String("spreadsheet"))
+        return ScriptRisk::Blocked;
+
+    if (data)
         return ScriptRisk::Sensitive;
 
-    // Arbitrary code (a strategy's `code`, an expression) runs with every stored
-    // credential in the environment; reads and writes any file the user can.
-    if (runs_code || base == QLatin1String("spreadsheet"))
+    // Non-execution sensitive work still asks once per run: exchange account
+    // reads, agent runs, voice I/O and other scripts that use stored credentials.
+    if (exchange || lower.startsWith(QLatin1String("agents/")) || lower.startsWith(QLatin1String("voice/")) ||
+        lower.contains(QLatin1String("wallet")) || lower.contains(QLatin1String("broker")))
         return ScriptRisk::Sensitive;
     return ScriptRisk::Normal;
 }
@@ -313,20 +333,21 @@ RunGate gate_run(const RunCall& call) {
     if (call.stdin_data.trimmed().startsWith('{'))
         classify_args << QString::fromUtf8(call.stdin_data);
     g.risk = classify(call.key, classify_args, call.runs_code, &g.moves_money);
+    const QString venue = order_venue(call.key, call.argv);
     if (g.risk == ScriptRisk::Blocked) {
-        g.moves_money = false;
-        g.refusal = QStringLiteral("\"%1\" cannot be run from here (arbitrary-code, maintenance or test script).")
-                        .arg(call.key);
+        g.refusal = g.moves_money
+                        ? ::fincept::trading::policy::live_execution_disabled_message()
+                        : QStringLiteral(
+                              "Refused: \"%1\" is blocked by the personal research execution policy. "
+                              "Live execution, wallet signing, remote prediction-market execution and arbitrary "
+                              "code are disabled.")
+                              .arg(call.key);
         return g;
     }
     if (g.risk != ScriptRisk::Sensitive) {
         g.moves_money = false;
         return g;
     }
-
-    QString venue = g.moves_money ? order_venue(call.key, classify_args) : QString();
-    if (g.moves_money && venue.isEmpty())
-        venue = QStringLiteral("the exchange or broker it connects to");
 
     if (call.paper_run || is_paper_run_origin(call.origin)) {
         // A PAPER run (a paper-only run token): nothing it does may place, change

@@ -1,4 +1,5 @@
 #include "services/wallet/SolanaRpcClient.h"
+#include "trading/PersonalTradingPolicy.h"
 
 #include "core/logging/Logger.h"
 #include "storage/secure/SecureStorage.h"
@@ -358,6 +359,12 @@ void SolanaRpcClient::get_latest_blockhash(LatestBlockhashCallback callback) {
 }
 
 void SolanaRpcClient::send_transaction(const QString& tx_base64, std::function<void(Result<QString>)> callback) {
+    if constexpr (!fincept::trading::policy::kWalletSigningEnabled) {
+        Q_UNUSED(tx_base64);
+        if (callback)
+            callback(Result<QString>::err(fincept::trading::policy::wallet_signing_disabled_message().toStdString()));
+        return;
+    }
     // Solana's sendTransaction takes the encoded tx as a positional arg, with
     // an options object as the second positional arg (encoding="base64",
     // skipPreflight=false, preflightCommitment="confirmed").
