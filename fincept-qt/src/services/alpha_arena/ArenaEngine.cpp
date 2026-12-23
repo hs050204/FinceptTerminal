@@ -62,6 +62,7 @@ void ArenaEngine::init() {
 void ArenaEngine::dismiss_crash_recovery(const QString& id) {
     crash_pending_.removeAll(id);
     ArenaStore::instance().set_competition_status(id, "ended");
+    ArenaStore::instance().set_competition_paper_only(id);
     emit competition_status_changed(id, "ended");
 }
 
