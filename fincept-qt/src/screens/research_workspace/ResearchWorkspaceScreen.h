@@ -14,6 +14,7 @@ namespace fincept::screens {
 /// source screens. AI prompts are handed to AI Chat as drafts; this screen never
 /// submits a model request itself.
 class ResearchWorkspaceScreen : public QWidget {
+    Q_OBJECT
   public:
     explicit ResearchWorkspaceScreen(QWidget* parent = nullptr);
 
